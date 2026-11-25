@@ -1,15 +1,16 @@
 {
   "domain": "uhrturm_oepnv",
   "name": "Uhrturm Transit (TRIAS)",
+  "after_dependencies": ["frontend", "http"],
+  "categories": ["vehicles_transport.public_transport"],
   "codeowners": ["@matzi"],
   "config_flow": true,
   "dependencies": [],
-  "after_dependencies": ["frontend", "http"],
   "documentation": "https://github.com/matzi/ha-uhrturm-transit",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/matzi/ha-uhrturm-transit/issues",
   "loggers": ["custom_components.uhrturm_oepnv"],
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

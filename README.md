@@ -23,11 +23,16 @@ and Switzerland.
 
 ## Installation
 
-### HACS (custom repository)
+### Marketplace (custom repository)
 
-1. HACS → ⋮ → *Custom repositories* → add `https://github.com/matzi/ha-uhrturm-transit`,
-   category *Integration*.
-2. Install *Uhrturm Transit (TRIAS)*, restart Home Assistant.
+1. *Settings → Marketplace → Add from link*, enter `matzi/ha-uhrturm-transit`
+   (or the full GitHub URL) and select *Add*. If asked, pick the type *Integration*.
+2. Open *Uhrturm Transit (TRIAS)* in the list and select *Install*; you land directly
+   in the setup flow. Updates require a restart of Home Assistant.
+
+Adding custom repositories requires the Marketplace to be connected to GitHub.
+Installed via HACS before Home Assistant 2026.11? The Marketplace migrates it
+automatically.
 
 ### Manual
 
