@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, UTC
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -49,8 +50,6 @@ def test_location_ref_xml() -> None:
 
 def test_requests_are_well_formed() -> None:
     """Built requests are valid XML and escape input."""
-    from xml.etree import ElementTree as ET
-
     for payload in (
         parser.build_location_request("A & B <C>"),
         parser.build_stop_event_request(
@@ -64,11 +63,30 @@ def test_requests_are_well_formed() -> None:
 def test_parse_locations() -> None:
     """Location search results."""
     stops = parser.parse_locations(_root("location.xml", "LocationResult"))
-    assert [s.ref for s in stops] == ["at:46:4131", "at:46:4132"]
-    assert stops[0].name == "Uni/Mozartgasse"
+    assert [s.ref for s in stops] == ["at:46:5001", "at:46:5002"]
+    assert stops[0].name == "Krenngasse"
     assert stops[0].locality == "Graz"
-    assert stops[0].label == "Uni/Mozartgasse (Graz)"
+    assert stops[0].label == "Krenngasse (Graz)"
     assert stops[0].latitude == pytest.approx(47.07)
+
+
+def test_parse_locations_with_addresses() -> None:
+    """Addresses are returned with a geo: ref; ones without coordinates are skipped."""
+    request = parser.build_location_request("Krenngasse", 5, ("stop", "address"))
+    assert "<Type>stop</Type><Type>address</Type>" in request
+
+    places = parser.parse_locations(_root("location_address.xml", "LocationResult"))
+    assert [p.ref for p in places] == [
+        "at:46:5001",
+        "at:46:5002",
+        "geo:47.0651,15.4592",
+        "geo:47.0653,15.4594",
+    ]
+    assert not places[0].is_address
+    home = places[2]
+    assert home.is_address and home.kind == "Address"
+    assert home.label == "Krenngasse 12 (Graz)"
+    assert places[3].name == "Krenngasse 14"  # from street + house number
 
 
 def test_parse_stop_events() -> None:
@@ -146,3 +164,30 @@ def test_parse_trips_and_commute_logic() -> None:
     assert first.trip.interchanges == 1
     assert first.as_dict()["lines"] == ["1", "7"]
     assert result[1].delay_min == 1
+
+
+def test_commute_between_addresses() -> None:
+    """From/to an address the planner's footpaths define leave and arrival."""
+    home = Place("geo:47.0651,15.4592", "Krenngasse 12", 0)
+    work = Place("geo:47.08,15.43", "Office", 0)
+    trips = parser.parse_trips(_root("trips_geo.xml", "TripResult"))
+    first, second = (make_option(t, home, work, [home]) for t in trips)
+
+    assert first.station == "Krenngasse 12"
+    assert first.board_stop == "Krenngasse"
+    assert first.leave == BASE + timedelta(minutes=2)  # trip start incl. 8 min walk
+    assert first.departure == BASE + timedelta(minutes=10)
+    assert first.arrive == BASE + timedelta(minutes=35)  # 06:00 + 5 min walk
+    # without StartTime the leading walk is subtracted from the departure
+    assert second.leave == BASE + timedelta(minutes=25 - 8)
+    assert second.arrive == BASE + timedelta(minutes=50)
+
+
+def test_geo_trip_request() -> None:
+    """Addresses are sent as GeoPosition."""
+    payload = parser.build_trip_request("geo:47.0651,15.4592", "at:46:2000", BASE, 3)
+    origin = ET.fromstring(parser.build_envelope(payload, "", BASE)).find(
+        ".//t:Origin/t:LocationRef/t:GeoPosition", parser.NS
+    )
+    assert origin is not None
+    assert origin.find("t:Latitude", parser.NS).text == "47.0651"

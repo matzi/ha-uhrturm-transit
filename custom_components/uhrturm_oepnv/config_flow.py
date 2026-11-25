@@ -95,6 +95,11 @@ _TEXT = TextSelector()
 _QUERY_SCHEMA = vol.Schema({vol.Required(CONF_QUERY): _TEXT})
 
 
+def _walk_min(place: StopInfo, user_input: dict[str, Any]) -> int:
+    """Walking time; for addresses the journey planner calculates the footpath."""
+    return 0 if place.is_address else int(user_input[CONF_WALK_MIN])
+
+
 async def _validate_endpoint(hass: HomeAssistant, url: str, requestor_ref: str) -> str | None:
     """Return an error key or None."""
     client = TriasClient(async_get_clientsession(hass), url, requestor_ref)
@@ -223,9 +228,11 @@ class _TriasSubentryFlow(ConfigSubentryFlow):
             return self.async_abort(reason="entry_not_loaded")
         return None
 
-    async def _search(self, query: str) -> tuple[list[StopInfo], str | None]:
+    async def _search(
+        self, query: str, *, addresses: bool = False
+    ) -> tuple[list[StopInfo], str | None]:
         try:
-            stops = await self._client().search_stops(query.strip(), 15)
+            stops = await self._client().search_stops(query.strip(), 15, addresses=addresses)
         except TriasApiError:
             stops = []
         except TriasError:
@@ -236,7 +243,12 @@ class _TriasSubentryFlow(ConfigSubentryFlow):
 
     @staticmethod
     def _stop_selector(stops: list[StopInfo], extra: list[SelectOptionDict] | None = None):
-        options = [SelectOptionDict(value=s.ref, label=f"{s.label} [{s.ref}]") for s in stops]
+        options = [
+            SelectOptionDict(
+                value=s.ref, label=f"🏠 {s.label}" if s.is_address else f"{s.label} [{s.ref}]"
+            )
+            for s in stops
+        ]
         return SelectSelector(
             SelectSelectorConfig(options=options + (extra or []), mode=SelectSelectorMode.DROPDOWN)
         )
@@ -429,10 +441,10 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
     async def async_step_station_search(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Search a home station."""
+        """Search a home station or address."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            stops, error = await self._search(user_input[CONF_QUERY])
+            stops, error = await self._search(user_input[CONF_QUERY], addresses=True)
             if error:
                 errors[CONF_QUERY] = error
             else:
@@ -451,7 +463,7 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
         """Pick the station and enter the walking time."""
         if user_input is not None:
             stop = self._stops[user_input[CONF_REF]]
-            walk = int(user_input[CONF_WALK_MIN])
+            walk = _walk_min(stop, user_input)
             existing = next((s for s in self._stations if s[CONF_REF] == stop.ref), None)
             if existing is not None:
                 existing[CONF_WALK_MIN] = walk  # picked again: just update the walk time
@@ -483,10 +495,10 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
     async def async_step_destination_search(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Search the destination stop."""
+        """Search the destination stop or address."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            stops, error = await self._search(user_input[CONF_QUERY])
+            stops, error = await self._search(user_input[CONF_QUERY], addresses=True)
             if error:
                 errors[CONF_QUERY] = error
             else:
@@ -507,7 +519,7 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
             self._destination = {
                 CONF_REF: stop.ref,
                 "name": stop.name or stop.ref,
-                CONF_WALK_MIN: int(user_input[CONF_WALK_MIN]),
+                CONF_WALK_MIN: _walk_min(stop, user_input),
             }
             self._title = f"{self._stations[0]['name']} → {self._destination['name']}"
             return await self.async_step_settings()

@@ -17,6 +17,10 @@ search_stops:
           min: 1
           max: 50
           mode: box
+    addresses:
+      default: false
+      selector:
+        boolean:
 
 get_departures:
   fields:
@@ -27,7 +31,7 @@ get_departures:
           integration: uhrturm_oepnv
     stop:
       required: true
-      example: "at:46:4131"
+      example: "at:46:5001"
       selector:
         text:
     towards:
@@ -59,7 +63,7 @@ plan_trip:
           integration: uhrturm_oepnv
     origin:
       required: true
-      example: "at:46:4131"
+      example: "at:46:5001"
       selector:
         text:
     destination:

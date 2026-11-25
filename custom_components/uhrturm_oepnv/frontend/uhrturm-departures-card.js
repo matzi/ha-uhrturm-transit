@@ -6,7 +6,7 @@
  *
  * type: custom:uhrturm-departures-card
  * entity: sensor.<board>_departure_1   # the sensor carrying the `departures` list
- * title: Mozartgasse → Hbf            # optional, default: stop name
+ * title: Krenngasse → Hbf            # optional, default: stop name
  * hide_cancelled: false               # optional
  * line_colors:                        # optional, overrides the automatic colours
  *   "7": "#e2001a"

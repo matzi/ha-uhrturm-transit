@@ -107,43 +107,52 @@
       },
       "step": {
         "station_search": {
-          "title": "Startstation suchen",
+          "title": "Start suchen (Haltestelle oder Adresse)",
           "description": "Bisher hinzugefügt: {stations}",
           "data": {
-            "query": "Name der Station"
+            "query": "Haltestelle oder Adresse"
+          },
+          "data_description": {
+            "query": "Z. B. ein Haltestellenname oder „Herrengasse 16, Graz“."
           }
         },
         "station_select": {
-          "title": "Startstation auswählen",
+          "title": "Start auswählen",
           "data": {
-            "ref": "Station",
+            "ref": "Haltestelle oder Adresse",
             "walk_min": "Gehzeit von zu Hause"
+          },
+          "data_description": {
+            "walk_min": "Nur für Haltestellen. Bei Adressen (🏠) berechnet die Fahrplanauskunft den Fußweg selbst."
           }
         },
         "station_menu": {
-          "title": "Startstationen",
-          "description": "Stationen: {stations}",
+          "title": "Startpunkte",
+          "description": "Startpunkte: {stations}",
           "menu_options": {
-            "station_search": "Weitere Station hinzufügen",
+            "station_search": "Weiteren Startpunkt hinzufügen",
             "destination_search": "Weiter zum Ziel"
           }
         },
         "destination_search": {
-          "title": "Ziel suchen",
+          "title": "Ziel suchen (Haltestelle oder Adresse)",
           "data": {
-            "query": "Name der Haltestelle"
+            "query": "Haltestelle oder Adresse"
           }
         },
         "destination_select": {
           "title": "Ziel auswählen",
           "data": {
-            "ref": "Haltestelle",
+            "ref": "Haltestelle oder Adresse",
             "walk_min": "Gehzeit ab Haltestelle"
+          },
+          "data_description": {
+            "walk_min": "Nur für Haltestellen. Bei Adressen (🏠) berechnet die Fahrplanauskunft den Fußweg selbst."
           }
         },
         "settings": {
           "title": "Einstellungen",
-          "description": "Stationen: {stations}\nZiel: {destination}",
+          "description": "Startpunkte: {stations}\nZiel: {destination}",
           "data": {
             "name": "Name",
             "weekdays": "Wochentage",
@@ -162,7 +171,7 @@
       },
       "error": {
         "cannot_connect": "Verbindung zur Schnittstelle fehlgeschlagen.",
-        "no_stops_found": "Keine Haltestellen gefunden.",
+        "no_stops_found": "Keine Haltestellen oder Adressen gefunden.",
         "no_weekdays": "Mindestens einen Wochentag auswählen.",
         "empty_window": "Start- und Endzeit müssen sich unterscheiden."
       },
@@ -245,6 +254,10 @@
         "count": {
           "name": "Anzahl",
           "description": "Maximale Anzahl Treffer."
+        },
+        "addresses": {
+          "name": "Adressen einbeziehen",
+          "description": "Auch Adressen liefern. Ihre ID ist geo:LAT,LON und kann als Start oder Ziel einer Fahrt verwendet werden."
         }
       }
     },

@@ -89,12 +89,16 @@ def mock_trias(aioclient_mock: AiohttpClientMocker, trias_router: dict) -> Aioht
                 return result
             return AiohttpClientMockResponse(method, url, text=result)
         if kind == "location":
-            text = fixture("location.xml")
+            text = fixture(
+                "location_address.xml" if "<Type>address</Type>" in body else "location.xml"
+            )
         elif kind == "stop_event":
             text = fixture("stop_events.xml")
         else:
-            origin = re.search(r"<Origin>.*?<StopPointRef>(.*?)</StopPointRef>", body, re.S)
-            text = fixture(f"trips_{origin.group(1).replace(':', '_')}.xml")
+            origin = re.search(r"<Origin>\s*<LocationRef>(.*?)</LocationRef>", body, re.S)
+            ref = re.search(r"<StopPointRef>(.*?)</StopPointRef>", origin.group(1))
+            name = ref.group(1).replace(":", "_") if ref else "geo"
+            text = fixture(f"trips_{name}.xml")
         return AiohttpClientMockResponse(method, url, text=text)
 
     aioclient_mock.post(URL, side_effect=side_effect)
@@ -102,8 +106,8 @@ def mock_trias(aioclient_mock: AiohttpClientMocker, trias_router: dict) -> Aioht
 
 
 BOARD_DATA = {
-    CONF_STOP_REF: "at:46:4131",
-    CONF_STOP_NAME: "Uni/Mozartgasse",
+    CONF_STOP_REF: "at:46:5001",
+    CONF_STOP_NAME: "Krenngasse",
     CONF_TOWARDS_QUERY: "Hauptbahnhof",
     CONF_TOWARDS_REF: "at:46:2000",
     CONF_TOWARDS_NAME: "Hauptbahnhof",
@@ -140,7 +144,7 @@ def config_entry() -> MockConfigEntry:
         subentries_data=[
             ConfigSubentryData(
                 subentry_type=SUBENTRY_BOARD,
-                title="Mozartgasse → Hbf",
+                title="Krenngasse → Hbf",
                 data=BOARD_DATA,
                 unique_id=None,
             ),

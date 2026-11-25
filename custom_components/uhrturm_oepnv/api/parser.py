@@ -102,12 +102,13 @@ def build_envelope(payload: str, requestor_ref: str, now: datetime) -> str:
     )
 
 
-def build_location_request(name: str, count: int = 10) -> str:
-    """LocationInformationRequest for stops by name."""
+def build_location_request(name: str, count: int = 10, types: tuple[str, ...] = ("stop",)) -> str:
+    """LocationInformationRequest by name (``types``: stop, address, ...)."""
+    restrictions = "".join(f"<Type>{escape(t)}</Type>" for t in types)
     return (
         "      <LocationInformationRequest>\n"
         f"        <InitialInput><LocationName>{escape(name)}</LocationName></InitialInput>\n"
-        f"        <Restrictions><Type>stop</Type><NumberOfResults>{count}</NumberOfResults></Restrictions>\n"
+        f"        <Restrictions>{restrictions}<NumberOfResults>{count}</NumberOfResults></Restrictions>\n"
         "      </LocationInformationRequest>"
     )
 
@@ -233,12 +234,25 @@ def _loc_name(el: ET.Element | None) -> str | None:
     )
 
 
+def _address_name(name: str | None, locality: str | None) -> str | None:
+    """Tidy an address name: drop a leading "<locality>, " and collapse whitespace."""
+    if not name:
+        return None
+    name = " ".join(name.split())
+    if locality and name.lower().startswith(f"{locality.lower()},"):
+        name = name[len(locality) + 1 :].strip()
+    return name or None
+
+
 def parse_locations(root: ET.Element) -> list[StopInfo]:
     """Parse a LocationInformationResponse."""
     result = []
     seen = set()
     for loc in root.iterfind(".//t:LocationResult/t:Location", NS):
+        lat = _text(loc, "t:GeoPosition/t:Latitude")
+        lon = _text(loc, "t:GeoPosition/t:Longitude")
         sp, spl = loc.find("t:StopPoint", NS), loc.find("t:StopPlace", NS)
+        addr = loc.find("t:Address", NS)
         if sp is not None:
             ref = _text(sp, "t:StopPointRef")
             name = _text(sp, "t:StopPointName/t:Text")
@@ -247,13 +261,24 @@ def parse_locations(root: ET.Element) -> list[StopInfo]:
             ref = _text(spl, "t:StopPlaceRef")
             name = _text(spl, "t:StopPlaceName/t:Text")
             kind = "StopPlace"
+        elif addr is not None:
+            # addresses are routed by their coordinates: works with every provider
+            if not lat or not lon:
+                continue
+            ref = f"geo:{float(lat)},{float(lon)}"
+            street = " ".join(
+                x for x in (_text(addr, "t:StreetName"), _text(addr, "t:HouseNumber")) if x
+            )
+            name = _address_name(
+                _text(addr, "t:AddressName/t:Text") or street,
+                _text(loc, "t:LocationName/t:Text"),
+            )
+            kind = "Address"
         else:
             continue
         if not ref or ref in seen:
             continue
         seen.add(ref)
-        lat = _text(loc, "t:GeoPosition/t:Latitude")
-        lon = _text(loc, "t:GeoPosition/t:Longitude")
         result.append(
             StopInfo(
                 ref=ref,

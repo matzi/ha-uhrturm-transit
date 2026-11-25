@@ -11,12 +11,14 @@ and Switzerland.
 
 - **Departure boards** with a real *direction* filter: only vehicles that later stop at
   a chosen stop ("towards Hauptbahnhof"), optionally limited to lines.
-- **Commutes** with several possible home stations: tells you *when to leave* and
-  *which station to walk to*, taking your walking times into account.
+- **Commutes** from stops or addresses to a stop or address: tells you *when to leave*
+  and *which station to walk to*, taking your walking times into account.
 - Real-time delays, cancellations, a disruption binary sensor per board/commute.
 - Polls only when useful: commutes only inside a time window, boards slow down when
   nothing leaves soon.
 - Actions for ad-hoc queries (`uhrturm_oepnv.search_stops`, `uhrturm_oepnv.get_departures`, `uhrturm_oepnv.plan_trip`).
+  `search_stops` with `addresses: true` also finds addresses; their `geo:LAT,LON` ID
+  works as `origin`/`destination` of `plan_trip`.
 - UI configuration, English and German.
 
 ## Installation
@@ -55,13 +57,25 @@ Search the stop, pick it, then set:
 
 ### Commute
 
-Add one or more home stations with the walking time from home, then the destination
-stop with the walking time from it, then weekdays and a time window. Connections are
-only requested inside the window.
+Add one or more start points, then the destination, then weekdays and a time window.
+Connections are only requested inside the window.
 
-For every station a trip request is made; each result gets a *leave home at* time
-(departure − walking time to the station where you actually board). Identical and
-dominated connections (another one leaves later and arrives no later) are dropped.
+Start points and the destination can each be a **stop** or an **address** – type
+e.g. `Herrengasse 16, Graz` and pick the 🏠 entry:
+
+- **Stop**: you enter the walking time (from home to the stop, or from the destination
+  stop to work).
+- **Address**: the journey planner is asked with the address's coordinates and
+  calculates the walk to and from the stops itself, so no walking time is needed. It
+  also picks the best nearby stops on its own, so one address is often enough instead
+  of several home stations.
+
+For every start point a trip request is made; each result gets a *leave home at* time
+(departure − walking time to the station where you actually board, or the planner's
+start time for an address). Identical and dominated connections (another one leaves
+later and arrives no later) are dropped.
+
+Configured addresses are removed from diagnostics downloads.
 
 ## Entities
 
@@ -84,7 +98,7 @@ for departure 1 and 2.
 | Entity | State | Attributes |
 |---|---|---|
 | `sensor.<commute>_leave_at` | timestamp: leave home | `station`, `board_stop`, `lines`, `departure`, `arrival`, `changes`, `delay`, `active`, `connections` (list) |
-| `sensor.<commute>_station` | enum: station to walk to | |
+| `sensor.<commute>_station` | enum: configured start point used (for an address start see `board_stop` on `leave_at`) | |
 | `sensor.<commute>_departure` | timestamp of the first vehicle | |
 | `sensor.<commute>_arrival` | timestamp at work (incl. walk) | |
 | `sensor.<commute>_delay` | minutes | |
@@ -100,8 +114,8 @@ add). *Edit dashboard → Add card → Uhrturm departures*, or in YAML:
 
 ```yaml
 type: custom:uhrturm-departures-card
-entity: sensor.mozartgasse_hbf_departure_1   # the board's first departure sensor
-title: Mozartgasse → Hbf                     # optional, default: stop name
+entity: sensor.krenngasse_hbf_departure_1   # the board's first departure sensor
+title: Krenngasse → Hbf                     # optional, default: stop name
 hide_cancelled: false                        # optional
 line_colors:                                 # optional, override automatic colours
   "1": "#e2001a"
@@ -118,9 +132,9 @@ and show the delay (`7 min +2`); cancelled ones are struck through.
 
 ```yaml
 type: markdown
-title: Uni/Mozartgasse → Hbf
+title: Krenngasse → Hbf
 content: >
-  {% set s = 'sensor.mozartgasse_hbf_departure_1' %}
+  {% set s = 'sensor.krenngasse_hbf_departure_1' %}
   | | Linie | Ziel | |
   |---|---|---|---|
   {% for d in state_attr(s, 'departures') or [] -%}

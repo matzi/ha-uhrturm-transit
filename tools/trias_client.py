@@ -10,6 +10,7 @@ Configuration via environment variables:
 
 As a script, find stop IDs:
   python trias_client.py search "Klagenfurt Hbf"
+  python trias_client.py search "Herrengasse 16, Graz" --addresses   # also addresses
 
 Stop references accepted everywhere:
   at:42:1234          -> <StopPointRef>
@@ -271,22 +272,29 @@ def _loc_name(el: ET.Element | None) -> str | None:
 
 # --------------------------------------------------------------------------- requests
 
-def search_stops(name: str, n: int = 10) -> list[StopInfo]:
+def search_stops(name: str, n: int = 10, addresses: bool = False) -> list[StopInfo]:
+    """Find stops (and with `addresses` also addresses, ref = geo:LAT,LON)."""
+    types = "<Type>stop</Type>" + ("<Type>address</Type>" if addresses else "")
     payload = f"""      <LocationInformationRequest>
         <InitialInput><LocationName>{escape(name)}</LocationName></InitialInput>
-        <Restrictions><Type>stop</Type><NumberOfResults>{n}</NumberOfResults></Restrictions>
+        <Restrictions>{types}<NumberOfResults>{n}</NumberOfResults></Restrictions>
       </LocationInformationRequest>"""
     root = post(payload)
     out = []
     for loc in root.iterfind(".//t:LocationResult/t:Location", NS):
         sp, spl = loc.find("t:StopPoint", NS), loc.find("t:StopPlace", NS)
+        addr = loc.find("t:Address", NS)
+        lat, lon = _text(loc, "t:GeoPosition/t:Latitude"), _text(loc, "t:GeoPosition/t:Longitude")
         if sp is not None:
             ref, nm, kind = _text(sp, "t:StopPointRef"), _text(sp, "t:StopPointName/t:Text"), "StopPoint"
         elif spl is not None:
             ref, nm, kind = _text(spl, "t:StopPlaceRef"), _text(spl, "t:StopPlaceName/t:Text"), "StopPlace"
+        elif addr is not None and lat and lon:
+            street = " ".join(x for x in (_text(addr, "t:StreetName"), _text(addr, "t:HouseNumber")) if x)
+            ref, kind = f"geo:{float(lat)},{float(lon)}", "Address"
+            nm = _text(addr, "t:AddressName/t:Text") or street or None
         else:
             continue
-        lat, lon = _text(loc, "t:GeoPosition/t:Latitude"), _text(loc, "t:GeoPosition/t:Longitude")
         out.append(StopInfo(ref=ref or "?", name=nm, locality=_text(loc, "t:LocationName/t:Text"),
                             kind=kind, lat=float(lat) if lat else None,
                             lon=float(lon) if lon else None))
@@ -403,10 +411,11 @@ def _main() -> None:
     s = sub.add_parser("search", help="find stop IDs by name")
     s.add_argument("name")
     s.add_argument("-n", type=int, default=10)
+    s.add_argument("--addresses", action="store_true", help="also find addresses")
     a = p.parse_args()
 
     if a.cmd == "search":
-        for st in search_stops(a.name, a.n):
+        for st in search_stops(a.name, a.n, a.addresses):
             loc = f" ({st.locality})" if st.locality and st.locality != st.name else ""
             print(f"{st.ref:<28} {st.kind:<9} {st.name}{loc}")
 

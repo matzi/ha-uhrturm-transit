@@ -24,11 +24,21 @@ async def test_search_stops(hass: HomeAssistant, config_entry, mock_trias) -> No
     resp = await hass.services.async_call(
         DOMAIN,
         "search_stops",
-        {"config_entry_id": config_entry.entry_id, "query": "Mozart"},
+        {"config_entry_id": config_entry.entry_id, "query": "Krenn"},
         blocking=True,
         return_response=True,
     )
-    assert [s["ref"] for s in resp["stops"]] == ["at:46:4131", "at:46:4132"]
+    assert [s["ref"] for s in resp["stops"]] == ["at:46:5001", "at:46:5002"]
+
+    resp = await hass.services.async_call(
+        DOMAIN,
+        "search_stops",
+        {"config_entry_id": config_entry.entry_id, "query": "Krenn", "addresses": True},
+        blocking=True,
+        return_response=True,
+    )
+    addresses = [s for s in resp["stops"] if s["kind"] == "Address"]
+    assert addresses[0]["ref"] == "geo:47.0651,15.4592"
 
 
 async def test_get_departures(hass: HomeAssistant, config_entry, mock_trias) -> None:
@@ -39,7 +49,7 @@ async def test_get_departures(hass: HomeAssistant, config_entry, mock_trias) -> 
         "get_departures",
         {
             "config_entry_id": config_entry.entry_id,
-            "stop": "at:46:4131",
+            "stop": "at:46:5001",
             "towards": "Ragnitz",
             "count": 5,
         },
@@ -53,7 +63,7 @@ async def test_get_departures(hass: HomeAssistant, config_entry, mock_trias) -> 
     resp = await hass.services.async_call(
         DOMAIN,
         "get_departures",
-        {"config_entry_id": config_entry.entry_id, "stop": "at:46:4131", "lines": ["63"]},
+        {"config_entry_id": config_entry.entry_id, "stop": "at:46:5001", "lines": ["63"]},
         blocking=True,
         return_response=True,
     )
@@ -106,3 +116,31 @@ async def test_diagnostics(hass: HomeAssistant, hass_client, config_entry, mock_
     assert kinds == {"departure_board", "commute"}
     board = next(c for c in diag["coordinators"].values() if c["type"] == "departure_board")
     assert len(board["result"]["departures"]) == 3
+
+
+async def test_diagnostics_redact_addresses(
+    hass: HomeAssistant, hass_client, config_entry, mock_trias
+) -> None:
+    """A configured home address does not end up in diagnostics."""
+    from homeassistant.config_entries import ConfigSubentry
+
+    from .conftest import COMMUTE_DATA
+
+    data = {
+        **COMMUTE_DATA,
+        "stations": [{"ref": "geo:47.0651,15.4592", "name": "Krenngasse 12", "walk_min": 0}],
+    }
+    assert await async_setup_component(hass, "diagnostics", {})
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_add_subentry(
+        config_entry,
+        ConfigSubentry(
+            data=data, subentry_type="commute", title="Krenngasse 12 → Work", unique_id=None
+        ),
+    )
+    await setup_entry(hass, config_entry)
+    diag = await get_diagnostics_for_config_entry(hass, hass_client, config_entry)
+    text = str(diag)
+    assert "47.0651" not in text
+    assert "Krenngasse 12" not in text
+    assert "Krenngasse" in text  # stops stay readable

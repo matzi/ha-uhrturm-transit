@@ -30,6 +30,7 @@ ATTR_STOP = "stop"
 ATTR_TOWARDS = "towards"
 ATTR_LINES = "lines"
 ATTR_COUNT = "count"
+ATTR_ADDRESSES = "addresses"
 ATTR_ORIGIN = "origin"
 ATTR_DESTINATION = "destination"
 ATTR_TIME = "time"
@@ -41,6 +42,7 @@ SEARCH_SCHEMA = vol.Schema(
         **_ENTRY,
         vol.Required(ATTR_QUERY): cv.string,
         vol.Optional(ATTR_COUNT, default=10): vol.All(vol.Coerce(int), vol.Range(1, 50)),
+        vol.Optional(ATTR_ADDRESSES, default=False): cv.boolean,
     }
 )
 DEPARTURES_SCHEMA = vol.Schema(
@@ -106,7 +108,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def search_stops(call: ServiceCall) -> ServiceResponse:
         client = _client(hass, call)
         try:
-            stops = await client.search_stops(call.data[ATTR_QUERY], call.data[ATTR_COUNT])
+            stops = await client.search_stops(
+                call.data[ATTR_QUERY], call.data[ATTR_COUNT], addresses=call.data[ATTR_ADDRESSES]
+            )
         except TriasApiError:
             stops = []
         except TriasError as err:

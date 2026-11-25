@@ -34,6 +34,11 @@ class StopInfo:
     longitude: float | None = None
 
     @property
+    def is_address(self) -> bool:
+        """True for an address (routed by coordinates), False for a stop."""
+        return self.kind == "Address"
+
+    @property
     def label(self) -> str:
         """Human readable label."""
         name = self.name or self.ref

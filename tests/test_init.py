@@ -52,7 +52,7 @@ async def test_setup_and_board(hass: HomeAssistant, config_entry, mock_trias) ->
     following = hass.states.get(_entity_id(hass, config_entry, "departure_board", "departure_2"))
     assert following.state == "2026-11-16T06:08:00+00:00"  # 07:02 +6, cancelled one skipped
     assert following.attributes["index"] == 2
-    assert following.attributes["friendly_name"] == "Mozartgasse → Hbf Departure 2"
+    assert following.attributes["friendly_name"] == "Krenngasse → Hbf Departure 2"
     assert "departures" not in following.attributes
 
     # one sensor per configured departure (count = 3)
@@ -72,7 +72,7 @@ async def test_setup_and_board(hass: HomeAssistant, config_entry, mock_trias) ->
     # one device per subentry
     dev_reg = dr.async_get(hass)
     devices = dr.async_entries_for_config_entry(dev_reg, config_entry.entry_id)
-    assert {d.name for d in devices} == {"Mozartgasse → Hbf", "Home → Work"}
+    assert {d.name for d in devices} == {"Krenngasse → Hbf", "Home → Work"}
 
 
 @pytest.mark.freeze_time(NOW)

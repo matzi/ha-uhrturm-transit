@@ -12,6 +12,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_NAME, CONF_URL
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.uhrturm_oepnv.const import (
     CONF_COUNT,
@@ -139,18 +140,18 @@ async def test_board_subentry(hass: HomeAssistant, config_entry, mock_trias) -> 
     result = await _start_subflow(hass, config_entry, SUBENTRY_BOARD)
     assert result["step_id"] == "user"
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"query": "Mozartgasse"}
+        result["flow_id"], {"query": "Krenngasse"}
     )
     assert result["step_id"] == "select_stop"
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_STOP_REF: "at:46:4131"}
+        result["flow_id"], {CONF_STOP_REF: "at:46:5001"}
     )
     assert result["step_id"] == "filters"
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
         {
             CONF_NAME: "Zum Hbf",
-            CONF_TOWARDS_QUERY: "Mozartgasse",
+            CONF_TOWARDS_QUERY: "Jakominiplatz",
             CONF_LINES: "58, 63",
             CONF_COUNT: 4,
             CONF_MIN_MINUTES: 2,
@@ -160,16 +161,16 @@ async def test_board_subentry(hass: HomeAssistant, config_entry, mock_trias) -> 
     )
     assert result["step_id"] == "select_towards"
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_TOWARDS_REF: "at:46:4132"}
+        result["flow_id"], {CONF_TOWARDS_REF: "at:46:5002"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
     sub = next(s for s in config_entry.subentries.values() if s.title == "Zum Hbf")
-    assert sub.data[CONF_STOP_REF] == "at:46:4131"
+    assert sub.data[CONF_STOP_REF] == "at:46:5001"
     assert sub.data[CONF_LINES] == ["58", "63"]
-    assert sub.data[CONF_TOWARDS_REF] == "at:46:4132"
-    assert sub.data[CONF_TOWARDS_NAME] == "Mozartgasse"
+    assert sub.data[CONF_TOWARDS_REF] == "at:46:5002"
+    assert sub.data[CONF_TOWARDS_NAME] == "Jakominiplatz"
     assert sub.data[CONF_COUNT] == 4
 
     # reconfigure: direction by name match, no lines
@@ -223,16 +224,16 @@ async def test_commute_subentry(hass: HomeAssistant, config_entry, mock_trias) -
     result = await _start_subflow(hass, config_entry, SUBENTRY_COMMUTE)
     assert result["step_id"] == "station_search"
 
-    for ref, walk in (("at:46:4131", 4), ("at:46:4132", 8)):
+    for ref, walk in (("at:46:5001", 4), ("at:46:5002", 8)):
         result = await hass.config_entries.subentries.async_configure(
-            result["flow_id"], {"query": "Mozartgasse"}
+            result["flow_id"], {"query": "Krenngasse"}
         )
         assert result["step_id"] == "station_select"
         result = await hass.config_entries.subentries.async_configure(
             result["flow_id"], {CONF_REF: ref, CONF_WALK_MIN: walk}
         )
         assert result["type"] is FlowResultType.MENU
-        if ref == "at:46:4131":
+        if ref == "at:46:5001":
             result = await hass.config_entries.subentries.async_configure(
                 result["flow_id"], {"next_step_id": "station_search"}
             )
@@ -242,14 +243,14 @@ async def test_commute_subentry(hass: HomeAssistant, config_entry, mock_trias) -
         result["flow_id"], {"next_step_id": "station_search"}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"query": "Mozartgasse"}
+        result["flow_id"], {"query": "Krenngasse"}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_REF: "at:46:4131", CONF_WALK_MIN: 1}
+        result["flow_id"], {CONF_REF: "at:46:5001", CONF_WALK_MIN: 1}
     )
     assert result["type"] is FlowResultType.MENU
     assert result["description_placeholders"]["stations"] == (
-        "Uni/Mozartgasse (1 min), Mozartgasse (8 min)"
+        "Krenngasse (1 min), Jakominiplatz (8 min)"
     )
 
 
@@ -258,20 +259,20 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     await setup_entry(hass, config_entry)
     result = await _start_subflow(hass, config_entry, SUBENTRY_COMMUTE)
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"query": "Mozartgasse"}
+        result["flow_id"], {"query": "Krenngasse"}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_REF: "at:46:4131", CONF_WALK_MIN: 4}
+        result["flow_id"], {CONF_REF: "at:46:5001", CONF_WALK_MIN: 4}
     )
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "destination_search"}
     )
     assert result["step_id"] == "destination_search"
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"query": "Mozartgasse"}
+        result["flow_id"], {"query": "Krenngasse"}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_REF: "at:46:4132", CONF_WALK_MIN: 2}
+        result["flow_id"], {CONF_REF: "at:46:5002", CONF_WALK_MIN: 2}
     )
     assert result["step_id"] == "settings"
 
@@ -295,9 +296,9 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     sub = next(s for s in config_entry.subentries.values() if s.title == "Arbeit")
     assert sub.data[CONF_WEEKDAYS] == ["mon", "fri"]
     assert sub.data[CONF_STATIONS] == [
-        {CONF_REF: "at:46:4131", "name": "Uni/Mozartgasse", CONF_WALK_MIN: 4}
+        {CONF_REF: "at:46:5001", "name": "Krenngasse", CONF_WALK_MIN: 4}
     ]
-    assert sub.data[CONF_DESTINATION][CONF_REF] == "at:46:4132"
+    assert sub.data[CONF_DESTINATION][CONF_REF] == "at:46:5002"
 
     result = await config_entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
     assert result["step_id"] == "settings"
@@ -307,7 +308,70 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     await hass.async_block_till_done()
     sub = config_entry.subentries[sub.subentry_id]
     assert sub.data[CONF_END_TIME] == "09:30:00"
-    assert sub.data[CONF_STATIONS][0][CONF_REF] == "at:46:4131"
+    assert sub.data[CONF_STATIONS][0][CONF_REF] == "at:46:5001"
+
+
+async def test_commute_subentry_addresses(hass: HomeAssistant, config_entry, mock_trias) -> None:
+    """Start and destination can be addresses; the planner does the walking."""
+    await setup_entry(hass, config_entry)
+    result = await _start_subflow(hass, config_entry, SUBENTRY_COMMUTE)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"query": "Krenngasse 12"}
+    )
+    assert "<Type>address</Type>" in mock_trias.mock_calls[-1][2].decode()
+    assert result["step_id"] == "station_select"
+    labels = [o["label"] for o in result["data_schema"].schema[CONF_REF].config["options"]]
+    assert "🏠 Krenngasse 12 (Graz)" in labels
+    assert "Krenngasse (Graz) [at:46:5001]" in labels
+
+    # the walking time is ignored for addresses
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_REF: "geo:47.0651,15.4592", CONF_WALK_MIN: 5}
+    )
+    assert result["description_placeholders"]["stations"] == "Krenngasse 12 (0 min)"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "destination_search"}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"query": "Krenngasse 14"}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_REF: "geo:47.0653,15.4594", CONF_WALK_MIN: 3}
+    )
+    assert result["step_id"] == "settings"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {
+            CONF_NAME: "Tür zu Tür",
+            CONF_WEEKDAYS: ["mon"],
+            CONF_START_TIME: "06:00:00",
+            CONF_END_TIME: "09:00:00",
+            CONF_SCAN_INTERVAL: 2,
+            CONF_COUNT: 3,
+            CONF_DELAY_THRESHOLD: 5,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    sub = next(s for s in config_entry.subentries.values() if s.title == "Tür zu Tür")
+    assert sub.data[CONF_STATIONS] == [
+        {CONF_REF: "geo:47.0651,15.4592", "name": "Krenngasse 12", CONF_WALK_MIN: 0}
+    ]
+    assert sub.data[CONF_DESTINATION] == {
+        CONF_REF: "geo:47.0653,15.4594",
+        "name": "Krenngasse 14",
+        CONF_WALK_MIN: 0,
+    }
+
+    # the new commute is planned from the coordinates: leave = trip start (05:32Z)
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{sub.subentry_id}_leave_at"
+    )
+    state = hass.states.get(entity_id)
+    assert state.state == "2026-11-16T05:32:00+00:00"
+    assert state.attributes["station"] == "Krenngasse 12"
+    assert state.attributes["board_stop"] == "Krenngasse"
 
 
 async def test_subentry_requires_loaded_entry(hass: HomeAssistant, config_entry) -> None:

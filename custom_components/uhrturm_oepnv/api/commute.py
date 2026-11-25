@@ -17,7 +17,11 @@ _LOGGER = logging.getLogger(__name__)
 
 @dataclass(slots=True, frozen=True)
 class Place:
-    """A configured station with walking time."""
+    """A configured stop or address (``geo:lat,lon``) with walking time.
+
+    For addresses the journey planner adds the footpath itself, so ``walk_min``
+    is 0 there.
+    """
 
     ref: str
     name: str
@@ -89,7 +93,13 @@ def make_option(
         leave = dep - timedelta(minutes=boarded.walk_min)
         station = boarded.name
     else:
-        leave = (trip.start or dep) - timedelta(minutes=origin.walk_min)
+        # From an address the planner includes the footpath; trip.start is the
+        # time to leave. Without it, subtract the leading walk legs ourselves.
+        start = trip.start
+        if start is None:
+            idx = next(i for i, leg in enumerate(trip.legs) if leg.kind == "pt")
+            start = dep - sum((leg.duration or timedelta() for leg in trip.legs[:idx]), timedelta())
+        leave = start - timedelta(minutes=origin.walk_min)
         station = origin.name
 
     idx = max(i for i, leg in enumerate(trip.legs) if leg.kind == "pt")

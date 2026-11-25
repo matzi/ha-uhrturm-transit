@@ -66,9 +66,12 @@ class TriasClient:
             _LOGGER.debug("TRIAS warning: %s", warning)
         return root
 
-    async def search_stops(self, name: str, count: int = 10) -> list[StopInfo]:
-        """Find stops by name."""
-        root = await self._post(parser.build_location_request(name, count), "LocationResult")
+    async def search_stops(
+        self, name: str, count: int = 10, *, addresses: bool = False
+    ) -> list[StopInfo]:
+        """Find stops (and with ``addresses`` also addresses) by name."""
+        types = ("stop", "address") if addresses else ("stop",)
+        root = await self._post(parser.build_location_request(name, count, types), "LocationResult")
         return parser.parse_locations(root)
 
     async def departures(

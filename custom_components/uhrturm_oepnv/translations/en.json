@@ -107,43 +107,52 @@
       },
       "step": {
         "station_search": {
-          "title": "Find home station",
+          "title": "Find start (stop or address)",
           "description": "Stations added so far: {stations}",
           "data": {
-            "query": "Station name"
+            "query": "Stop or address"
+          },
+          "data_description": {
+            "query": "E.g. a stop name or \"Herrengasse 16, Graz\"."
           }
         },
         "station_select": {
-          "title": "Select home station",
+          "title": "Select start",
           "data": {
-            "ref": "Station",
+            "ref": "Stop or address",
             "walk_min": "Walking time from home"
+          },
+          "data_description": {
+            "walk_min": "Only for stops. For addresses (🏠) the journey planner calculates the walk itself."
           }
         },
         "station_menu": {
-          "title": "Home stations",
-          "description": "Stations: {stations}",
+          "title": "Start points",
+          "description": "Start points: {stations}",
           "menu_options": {
-            "station_search": "Add another station",
+            "station_search": "Add another start point",
             "destination_search": "Continue with the destination"
           }
         },
         "destination_search": {
-          "title": "Find destination",
+          "title": "Find destination (stop or address)",
           "data": {
-            "query": "Stop name"
+            "query": "Stop or address"
           }
         },
         "destination_select": {
           "title": "Select destination",
           "data": {
-            "ref": "Stop",
+            "ref": "Stop or address",
             "walk_min": "Walking time from the stop"
+          },
+          "data_description": {
+            "walk_min": "Only for stops. For addresses (🏠) the journey planner calculates the walk itself."
           }
         },
         "settings": {
           "title": "Commute settings",
-          "description": "Stations: {stations}\nDestination: {destination}",
+          "description": "Start points: {stations}\nDestination: {destination}",
           "data": {
             "name": "Name",
             "weekdays": "Weekdays",
@@ -162,7 +171,7 @@
       },
       "error": {
         "cannot_connect": "Failed to connect to the endpoint.",
-        "no_stops_found": "No stops found.",
+        "no_stops_found": "No stops or addresses found.",
         "no_weekdays": "Select at least one weekday.",
         "empty_window": "Start and end time must differ."
       },
@@ -245,6 +254,10 @@
         "count": {
           "name": "Count",
           "description": "Maximum number of results."
+        },
+        "addresses": {
+          "name": "Include addresses",
+          "description": "Also return addresses. Their ID is geo:LAT,LON and can be used as origin or destination of a trip."
         }
       }
     },
