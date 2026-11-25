@@ -98,7 +98,9 @@ for departure 1 and 2.
 | Entity | State | Attributes |
 |---|---|---|
 | `sensor.<commute>_leave_at` | timestamp: leave home | `station`, `board_stop`, `lines`, `departure`, `arrival`, `changes`, `delay`, `active`, `connections` (list) |
-| `sensor.<commute>_station` | enum: configured start point used (for an address start see `board_stop` on `leave_at`) | |
+| `sensor.<commute>_station` | enum: configured start point used (for an address start see `boarding_stop`) | |
+| `sensor.<commute>_boarding_stop` | stop where the first vehicle is boarded | `line`, `destination`, `platform`, `departure` |
+| `sensor.<commute>_route` | lines ridden, e.g. `63 → 1 → 31E` | `lines`, `changes`, `legs` (list: line, from, to, platform, times) |
 | `sensor.<commute>_departure` | timestamp of the first vehicle | |
 | `sensor.<commute>_arrival` | timestamp at work (incl. walk) | |
 | `sensor.<commute>_delay` | minutes | |
@@ -165,8 +167,9 @@ actions:
       message: >
         {% set t = as_datetime(states('sensor.home_work_leave_at')) %}
         In {{ ((t - now()).total_seconds() / 60) | round }} min zur
-        {{ states('sensor.home_work_station') }}:
-        {{ state_attr('sensor.home_work_leave_at', 'lines') | join(' → ') }},
+        {{ states('sensor.home_work_boarding_stop') }}
+        (Steig {{ state_attr('sensor.home_work_boarding_stop', 'platform') or '?' }}):
+        {{ states('sensor.home_work_route') }},
         an {{ as_timestamp(states('sensor.home_work_arrival')) | timestamp_custom('%H:%M') }}
 ```
 
@@ -176,7 +179,7 @@ actions:
 action: uhrturm_oepnv.get_departures
 data:
   config_entry_id: <entry id>
-  stop: "at:46:4131"
+  stop: "at:46:5001"
   towards: Hauptbahnhof
   count: 5
 response_variable: result

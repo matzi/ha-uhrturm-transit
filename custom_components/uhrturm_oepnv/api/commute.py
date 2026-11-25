@@ -40,6 +40,16 @@ class CommuteOption:
     trip: Trip
 
     @property
+    def lines(self) -> list[str]:
+        """Lines ridden, in order."""
+        return [leg.service.line for leg in self.trip.pt_legs if leg.service and leg.service.line]
+
+    @property
+    def route(self) -> str:
+        """Lines ridden as text, e.g. ``63 → 1 → 31E``."""
+        return " → ".join(self.lines)
+
+    @property
     def delay_min(self) -> int | None:
         """Delay of the first vehicle."""
         first = self.trip.pt_legs[0]
@@ -66,7 +76,8 @@ class CommuteOption:
             "arrival": self.arrive.isoformat(),
             "duration_min": round((self.arrive - self.leave).total_seconds() / 60),
             "changes": self.trip.interchanges,
-            "lines": [leg.service.line for leg in self.trip.pt_legs if leg.service],
+            "lines": self.lines,
+            "route": self.route,
             "cancelled": self.trip.cancelled,
             "legs": [leg.as_dict() for leg in self.trip.legs],
         }

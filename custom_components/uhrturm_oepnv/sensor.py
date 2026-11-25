@@ -36,6 +36,8 @@ async def async_setup_entry(
             entities = [
                 LeaveAtSensor(coordinator, "leave_at"),
                 StationSensor(coordinator, "station"),
+                BoardStopSensor(coordinator, "board_stop"),
+                RouteSensor(coordinator, "route"),
                 CommuteDepartureSensor(coordinator, "departure"),
                 ArrivalSensor(coordinator, "arrival"),
                 CommuteDelaySensor(coordinator, "delay"),
@@ -127,9 +129,7 @@ class LeaveAtSensor(CommuteEntity, SensorEntity):
             "active": bool(data and data.active),
             "station": best.station if best else None,
             "board_stop": best.board_stop if best else None,
-            "lines": [leg.service.line for leg in best.trip.pt_legs if leg.service]
-            if best
-            else None,
+            "lines": best.lines if best else None,
             "departure": best.departure.isoformat() if best else None,
             "arrival": best.arrive.isoformat() if best else None,
             "changes": best.trip.interchanges if best else None,
@@ -153,6 +153,48 @@ class StationSensor(CommuteEntity, SensorEntity):
         """Station name."""
         best = self.best()
         return best.station if best else None
+
+
+class BoardStopSensor(CommuteEntity, SensorEntity):
+    """Stop where the first vehicle is boarded (may differ from the station)."""
+
+    @property
+    def native_value(self) -> str | None:
+        """Stop name."""
+        best = self.best()
+        return best.board_stop if best else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """What to board there."""
+        best = self.best()
+        first = best.trip.pt_legs[0] if best else None
+        return {
+            "line": first.service.line if first and first.service else None,
+            "destination": first.service.destination if first and first.service else None,
+            "platform": first.board.bay if first and first.board else None,
+            "departure": best.departure.isoformat() if best else None,
+        }
+
+
+class RouteSensor(CommuteEntity, SensorEntity):
+    """Lines of the best connection, e.g. ``63 → 1 → 31E``."""
+
+    @property
+    def native_value(self) -> str | None:
+        """Lines joined with arrows."""
+        best = self.best()
+        return best.route if best else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Lines and the vehicle legs with stops and times."""
+        best = self.best()
+        return {
+            "lines": best.lines if best else None,
+            "changes": best.trip.interchanges if best else None,
+            "legs": [leg.as_dict() for leg in best.trip.pt_legs] if best else None,
+        }
 
 
 class CommuteDepartureSensor(CommuteEntity, SensorEntity):

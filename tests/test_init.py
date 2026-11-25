@@ -91,6 +91,16 @@ async def test_commute(hass: HomeAssistant, config_entry, mock_trias) -> None:
     assert station.state == "Station B"
     assert station.attributes["options"] == ["Station A", "Station B", "Station C"]
 
+    route = hass.states.get(_entity_id(hass, config_entry, "commute", "route"))
+    assert route.state == "1 → 7"
+    assert route.attributes["lines"] == ["1", "7"]
+    assert [leg["from"] for leg in route.attributes["legs"]] == ["Station B", "Jakominiplatz"]
+
+    board = hass.states.get(_entity_id(hass, config_entry, "commute", "board_stop"))
+    assert board.state == "Station B"
+    assert board.attributes["line"] == "1"
+    assert board.attributes["platform"] == "2"
+
     arrival = hass.states.get(_entity_id(hass, config_entry, "commute", "arrival"))
     assert arrival.state == "2026-11-16T06:08:00+00:00"  # 07:05 + 3 min walk
 

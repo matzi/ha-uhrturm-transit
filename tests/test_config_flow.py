@@ -372,6 +372,11 @@ async def test_commute_subentry_addresses(hass: HomeAssistant, config_entry, moc
     assert state.state == "2026-11-16T05:32:00+00:00"
     assert state.attributes["station"] == "Krenngasse 12"
     assert state.attributes["board_stop"] == "Krenngasse"
+    # from an address, the boarding stop differs from the configured station
+    board_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{sub.subentry_id}_board_stop"
+    )
+    assert hass.states.get(board_id).state == "Krenngasse"
 
 
 async def test_subentry_requires_loaded_entry(hass: HomeAssistant, config_entry) -> None:

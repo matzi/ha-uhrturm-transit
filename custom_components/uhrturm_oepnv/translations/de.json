@@ -210,6 +210,12 @@
       "station": {
         "name": "Station"
       },
+      "board_stop": {
+        "name": "Einstiegshaltestelle"
+      },
+      "route": {
+        "name": "Route"
+      },
       "departure": {
         "name": "Abfahrt"
       },

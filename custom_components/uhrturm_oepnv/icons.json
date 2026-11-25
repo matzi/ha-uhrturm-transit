@@ -15,6 +15,12 @@
       "station": {
         "default": "mdi:bus-stop"
       },
+      "board_stop": {
+        "default": "mdi:map-marker-down"
+      },
+      "route": {
+        "default": "mdi:transit-connection-variant"
+      },
       "departure": {
         "default": "mdi:bus"
       },
