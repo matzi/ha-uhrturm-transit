@@ -12,5 +12,5 @@
   "issue_tracker": "https://github.com/matzi/ha-uhrturm-transit/issues",
   "loggers": ["custom_components.uhrturm_oepnv"],
   "requirements": [],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }
