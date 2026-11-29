@@ -32,6 +32,7 @@ from .const import (
     CONF_MIN_MINUTES,
     CONF_REF,
     CONF_SCAN_INTERVAL,
+    CONF_SENSOR_COUNT,
     CONF_START_TIME,
     CONF_STATIONS,
     CONF_STOP_REF,
@@ -43,6 +44,7 @@ from .const import (
     DEFAULT_COMMUTE_SCAN_INTERVAL,
     DEFAULT_COUNT,
     DEFAULT_END_TIME,
+    DEFAULT_SENSOR_COUNT,
     DEFAULT_START_TIME,
     DEFAULT_WEEKDAYS,
     DOMAIN,
@@ -217,6 +219,8 @@ class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
         self.start = _parse_time(data.get(CONF_START_TIME), DEFAULT_START_TIME)
         self.end = _parse_time(data.get(CONF_END_TIME), DEFAULT_END_TIME)
         self.count = int(data.get(CONF_COUNT, DEFAULT_COUNT))
+        # connections that get their own set of sensors (at most the loaded ones)
+        self.sensor_count = min(int(data.get(CONF_SENSOR_COUNT, DEFAULT_SENSOR_COUNT)), self.count)
         self._base_interval = timedelta(
             minutes=int(data.get(CONF_SCAN_INTERVAL, DEFAULT_COMMUTE_SCAN_INTERVAL))
         )

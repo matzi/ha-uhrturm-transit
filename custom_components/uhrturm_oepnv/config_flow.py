@@ -55,6 +55,7 @@ from .const import (
     CONF_REF,
     CONF_REQUESTOR_REF,
     CONF_SCAN_INTERVAL,
+    CONF_SENSOR_COUNT,
     CONF_START_TIME,
     CONF_STATIONS,
     CONF_STOP_NAME,
@@ -69,6 +70,7 @@ from .const import (
     DEFAULT_COUNT,
     DEFAULT_DELAY_THRESHOLD,
     DEFAULT_END_TIME,
+    DEFAULT_SENSOR_COUNT,
     DEFAULT_START_TIME,
     DEFAULT_WEEKDAYS,
     DOMAIN,
@@ -554,6 +556,8 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
                 errors[CONF_WEEKDAYS] = "no_weekdays"
             elif user_input[CONF_START_TIME] == user_input[CONF_END_TIME]:
                 errors[CONF_END_TIME] = "empty_window"
+            elif int(user_input[CONF_SENSOR_COUNT]) > int(user_input[CONF_COUNT]):
+                errors[CONF_SENSOR_COUNT] = "sensor_count_too_high"
             else:
                 self._title = user_input[CONF_NAME].strip() or self._title
                 data = {
@@ -564,6 +568,7 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
                     CONF_END_TIME: user_input[CONF_END_TIME],
                     CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
                     CONF_COUNT: int(user_input[CONF_COUNT]),
+                    CONF_SENSOR_COUNT: int(user_input[CONF_SENSOR_COUNT]),
                     CONF_DELAY_THRESHOLD: int(user_input[CONF_DELAY_THRESHOLD]),
                 }
                 if self.source == SOURCE_RECONFIGURE:
@@ -590,6 +595,7 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
                 vol.Required(CONF_END_TIME): TimeSelector(),
                 vol.Required(CONF_SCAN_INTERVAL): _number(1, 30, "min"),
                 vol.Required(CONF_COUNT): _number(1, 10),
+                vol.Required(CONF_SENSOR_COUNT): _number(1, 10),
                 vol.Required(CONF_DELAY_THRESHOLD): _number(1, 60, "min"),
             }
         )
@@ -600,6 +606,7 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
             CONF_END_TIME: self._data.get(CONF_END_TIME, DEFAULT_END_TIME),
             CONF_SCAN_INTERVAL: self._data.get(CONF_SCAN_INTERVAL, DEFAULT_COMMUTE_SCAN_INTERVAL),
             CONF_COUNT: self._data.get(CONF_COUNT, DEFAULT_COUNT),
+            CONF_SENSOR_COUNT: self._data.get(CONF_SENSOR_COUNT, DEFAULT_SENSOR_COUNT),
             CONF_DELAY_THRESHOLD: self._data.get(CONF_DELAY_THRESHOLD, DEFAULT_DELAY_THRESHOLD),
         }
         return self.async_show_form(

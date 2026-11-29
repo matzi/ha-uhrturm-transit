@@ -109,7 +109,22 @@ for departure 1 and 2.
 | `sensor.<commute>_departure` | timestamp of the first vehicle | |
 | `sensor.<commute>_arrival` | timestamp at work (incl. walk) | |
 | `sensor.<commute>_delay` | minutes | |
+| `sensor.<commute>_…_connection_2` … `_connection_<n>` | the same seven sensors for the 2nd … n-th connection | same, `leave_at` without list |
 | `binary_sensor.<commute>_disruption` | on if the next connection is cancelled/late | |
+
+Two settings of the commute control this:
+
+- *Number of connections* (1–10, default 5): how many upcoming connections are loaded
+  and listed in the `connections` attribute.
+- *Connections with own sensors* (1–10, default 1, at most the number of connections):
+  n, the number of connections that get a full set of sensors. Each connection can use a
+  different station, boarding stop and route, so connection 2 gets e.g.
+  `sensor.home_work_leave_at_connection_2`, `sensor.home_work_route_connection_2`,
+  `sensor.home_work_arrival_connection_2`. The unnumbered sensors are connection 1.
+
+Cancelled connections are skipped by these sensors (they still appear in `connections`
+and trigger the disruption sensor); sensors without a connection are `unknown`.
+Lowering n removes the surplus sensors.
 
 Outside the time window the commute sensors are `unknown`. The large list attributes
 (`departures`, `connections`) are excluded from the recorder.

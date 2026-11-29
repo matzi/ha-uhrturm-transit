@@ -37,10 +37,12 @@ CONF_WALK_MIN: Final = "walk_min"
 CONF_WEEKDAYS: Final = "weekdays"
 CONF_START_TIME: Final = "start_time"
 CONF_END_TIME: Final = "end_time"
+CONF_SENSOR_COUNT: Final = "sensor_count"  # connections with their own sensors
 
 WEEKDAYS: Final = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 DEFAULT_COUNT: Final = 5
+DEFAULT_SENSOR_COUNT: Final = 1
 DEFAULT_DELAY_THRESHOLD: Final = 5
 DEFAULT_BOARD_SCAN_INTERVAL: Final = 60  # seconds
 DEFAULT_COMMUTE_SCAN_INTERVAL: Final = 2  # minutes

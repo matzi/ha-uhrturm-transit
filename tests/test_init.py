@@ -108,6 +108,26 @@ async def test_commute(hass: HomeAssistant, config_entry, mock_trias) -> None:
         hass.states.get(_entity_id(hass, config_entry, "commute", "disruption")).state == STATE_OFF
     )
 
+    # every connection has its own full set of sensors (count = 5, 3 connections found)
+    def state(key: str):
+        return hass.states.get(_entity_id(hass, config_entry, "commute", key))
+
+    second = state("leave_at_2")
+    assert second.state == "2026-11-16T05:37:00+00:00"
+    assert second.attributes["index"] == 2
+    assert second.attributes["station"] == "Station A"
+    assert second.attributes["friendly_name"] == "Home → Work Leave at (connection 2)"
+    assert "connections" not in second.attributes
+    assert state("station_2").state == "Station A"
+    assert state("board_stop_2").state == "Station A"
+    assert state("route_2").state == "31"
+    assert state("departure_2").state == "2026-11-16T05:41:00+00:00"
+    assert state("arrival_2").state == "2026-11-16T06:13:00+00:00"
+    assert state("delay_2").state == "1"
+    assert state("leave_at_3").state == "2026-11-16T05:51:00+00:00"
+    assert state("leave_at_5").state == STATE_UNKNOWN
+    assert state("route_5").state == STATE_UNKNOWN
+
 
 async def test_commute_outside_window(
     hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
@@ -281,6 +301,50 @@ async def test_lower_count_removes_departure_sensors(
     assert ent_reg.async_get_entity_id("sensor", DOMAIN, f"{sub.subentry_id}_departure_1")
     assert ent_reg.async_get_entity_id("sensor", DOMAIN, f"{sub.subentry_id}_departure_2") is None
     assert ent_reg.async_get_entity_id("sensor", DOMAIN, f"{sub.subentry_id}_departure_3") is None
+
+
+@pytest.mark.freeze_time(NOW)
+async def test_sensor_count_controls_connection_sensors(
+    hass: HomeAssistant, config_entry, mock_trias
+) -> None:
+    """Only the configured number of connections gets sensors; lowering it removes them."""
+    await setup_entry(hass, config_entry)
+    sub = next(s for s in config_entry.subentries.values() if s.subentry_type == "commute")
+    ent_reg = er.async_get(hass)
+    keys = ("leave_at", "station", "board_stop", "route", "departure", "arrival", "delay")
+
+    def unique_ids() -> set[str]:
+        return {
+            e.unique_id.removeprefix(f"{sub.subentry_id}_")
+            for e in er.async_entries_for_config_entry(ent_reg, config_entry.entry_id)
+            if e.unique_id.startswith(f"{sub.subentry_id}_") and e.domain == "sensor"
+        }
+
+    assert unique_ids() == {f"{k}{n}" for k in keys for n in ("", "_2", "_3", "_4", "_5")}
+
+    hass.config_entries.async_update_subentry(
+        config_entry, sub, data={**sub.data, "sensor_count": 2}
+    )
+    await hass.async_block_till_done()
+
+    assert unique_ids() == {f"{k}{n}" for k in keys for n in ("", "_2")}
+    assert hass.states.get(_entity_id(hass, config_entry, "commute", "route_2")).state == "31"
+    # all loaded connections are still listed
+    leave = hass.states.get(_entity_id(hass, config_entry, "commute", "leave_at"))
+    assert len(leave.attributes["connections"]) == 3
+
+    # commutes saved before the option existed keep only the unnumbered sensors
+    data = {k: v for k, v in sub.data.items() if k != "sensor_count"}
+    hass.config_entries.async_update_subentry(config_entry, sub, data=data)
+    await hass.async_block_till_done()
+    assert unique_ids() == set(keys)
+
+    # never more sensor sets than loaded connections
+    hass.config_entries.async_update_subentry(
+        config_entry, sub, data={**data, "count": 2, "sensor_count": 5}
+    )
+    await hass.async_block_till_done()
+    assert unique_ids() == {f"{k}{n}" for k in keys for n in ("", "_2")}
 
 
 async def test_card_registered(hass: HomeAssistant) -> None:
