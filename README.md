@@ -131,22 +131,31 @@ Outside the time window the commute sensors are `unknown`. The large list attrib
 
 ## Dashboard card
 
-The integration ships a departure card; it is loaded automatically (no resource to
-add). *Edit dashboard → Add card → Uhrturm departures*, or in YAML:
+The integration ships a card for departure boards and commutes; it is loaded
+automatically (no resource to add). *Edit dashboard → Add card → Uhrturm departures*,
+or in YAML:
 
 ```yaml
 type: custom:uhrturm-departures-card
-entity: sensor.krenngasse_hbf_departure_1   # the board's first departure sensor
-title: Krenngasse → Hbf                     # optional, default: stop name
+entity: sensor.krenngasse_hbf_departure_1   # board: its first departure sensor
+                                             # commute: sensor.<commute>_leave_at
+title: Krenngasse → Hbf                     # optional, default: stop / commute name
 hide_cancelled: false                        # optional
 line_colors:                                 # optional, override automatic colours
   "1": "#e2001a"
   "58": "#0069b4"
 ```
 
-One row per departure: a coloured line badge (each line gets its own colour), the
-destination and the minutes until departure (real-time). Delayed departures are red
-and show the delay (`7 min +2`); cancelled ones are struck through.
+The card shows what the entity carries:
+
+- **Departure board** (`…_departure_1`): one row per departure: a coloured line badge
+  (each line gets its own colour), the destination and the minutes until departure
+  (real-time).
+- **Commute** (`…_leave_at`): one row per connection from the `connections` list: the
+  line badges (`63 › 1`), the boarding stop, departure → arrival, travel time and
+  changes, and the minutes until you have to leave. Outside the time window it says so.
+
+Delays are red and show the delay (`7 min +2`); cancelled entries are struck through.
 
 ## Examples
 
