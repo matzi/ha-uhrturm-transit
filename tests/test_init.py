@@ -20,6 +20,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from custom_components.uhrturm_oepnv.const import DOMAIN
+from custom_components.uhrturm_oepnv.coordinator import activation_of
 
 from .conftest import NOW, URL, fixture, setup_entry
 
@@ -157,7 +158,7 @@ async def test_commute_entity_trigger(
     hass.config_entries.async_update_subentry(
         config_entry,
         sub,
-        data={**data, "activation": "entity", "trigger_entity": "input_boolean.commute"},
+        data={**data, "activation": ["entity"], "trigger_entity": "input_boolean.commute"},
     )
     hass.states.async_set("input_boolean.commute", STATE_OFF)
     await setup_entry(hass, config_entry)
@@ -193,6 +194,158 @@ async def test_commute_entity_trigger(
     await hass.async_block_till_done()
     assert trip_calls() == 3
     assert hass.states.get(leave_id).state == STATE_UNKNOWN
+
+
+def _trip_calls(mock_trias) -> int:
+    return sum(b"<TripRequest>" in c[2] for c in mock_trias.mock_calls)
+
+
+async def test_commute_schedule_and_entity(
+    hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
+) -> None:
+    """With both restrictions the entity must be on inside the time window."""
+    freezer.move_to("2026-11-15T12:00:00+01:00")  # Sunday, outside the window
+    sub = next(s for s in config_entry.subentries.values() if s.subentry_type == "commute")
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        sub,
+        data={
+            **sub.data,
+            "activation": ["schedule", "entity"],
+            "trigger_entity": "input_boolean.commute",
+        },
+    )
+    hass.states.async_set("input_boolean.commute", STATE_ON)
+    await setup_entry(hass, config_entry)
+    leave_id = _entity_id(hass, config_entry, "commute", "leave_at")
+
+    # entity on, but outside the window
+    assert _trip_calls(mock_trias) == 0
+    assert hass.states.get(leave_id).attributes["active"] is False
+
+    # inside the window (Monday 06:30) with the entity off
+    hass.states.async_set("input_boolean.commute", STATE_OFF)
+    freezer.move_to(NOW)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _trip_calls(mock_trias) == 0
+    assert hass.states.get(leave_id).state == STATE_UNKNOWN
+
+    # both met
+    hass.states.async_set("input_boolean.commute", STATE_ON)
+    freezer.tick(timedelta(seconds=11))  # past the refresh debounce
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _trip_calls(mock_trias) == 3
+    assert hass.states.get(leave_id).state == "2026-11-16T05:35:00+00:00"
+
+
+async def test_commute_always(
+    hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
+) -> None:
+    """'All the time' ignores the stored time window."""
+    freezer.move_to("2026-11-15T12:00:00+01:00")  # Sunday, outside the window
+    sub = next(s for s in config_entry.subentries.values() if s.subentry_type == "commute")
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_subentry(
+        config_entry, sub, data={**sub.data, "activation": ["always"]}
+    )
+    await setup_entry(hass, config_entry)
+    assert _trip_calls(mock_trias) == 3
+    leave = hass.states.get(_entity_id(hass, config_entry, "commute", "leave_at"))
+    assert leave.attributes["active"] is True
+
+
+def _stop_event_calls(mock_trias) -> int:
+    return sum(b"<StopEventRequest>" in c[2] for c in mock_trias.mock_calls)
+
+
+async def test_board_entity_trigger(
+    hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
+) -> None:
+    """A board with an entity trigger only polls while the entity is on."""
+    freezer.move_to(NOW)
+    sub = next(s for s in config_entry.subentries.values() if s.subentry_type == "departure_board")
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        sub,
+        data={**sub.data, "activation": ["entity"], "trigger_entity": "binary_sensor.home"},
+    )
+    hass.states.async_set("binary_sensor.home", STATE_OFF)
+    await setup_entry(hass, config_entry)
+    dep_id = _entity_id(hass, config_entry, "departure_board", "departure_1")
+    disruption_id = _entity_id(hass, config_entry, "departure_board", "disruption")
+
+    assert _stop_event_calls(mock_trias) == 0
+    assert hass.states.get(dep_id).state == STATE_UNKNOWN
+    assert hass.states.get(dep_id).attributes["active"] is False
+    assert hass.states.get(dep_id).attributes["departures"] == []
+    assert hass.states.get(disruption_id).state == STATE_UNKNOWN
+
+    # no polling while off
+    freezer.tick(timedelta(minutes=6))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _stop_event_calls(mock_trias) == 0
+
+    hass.states.async_set("binary_sensor.home", STATE_ON)
+    await hass.async_block_till_done()
+    assert _stop_event_calls(mock_trias) == 1
+    dep = hass.states.get(dep_id)
+    assert dep.attributes["active"] is True
+    assert dep.attributes["line"] == "58"
+    assert hass.states.get(disruption_id).state == STATE_ON
+
+
+async def test_board_schedule(
+    hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
+) -> None:
+    """A board with a schedule does not poll outside its time window."""
+    freezer.move_to("2026-11-15T12:00:00+01:00")  # Sunday
+    sub = next(s for s in config_entry.subentries.values() if s.subentry_type == "departure_board")
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        sub,
+        data={
+            **sub.data,
+            "activation": ["schedule"],
+            "weekdays": ["mon", "tue", "wed", "thu", "fri"],
+            "start_time": "06:00:00",
+            "end_time": "09:00:00",
+        },
+    )
+    await setup_entry(hass, config_entry)
+    assert _stop_event_calls(mock_trias) == 0
+    dep_id = _entity_id(hass, config_entry, "departure_board", "departure_1")
+    assert hass.states.get(dep_id).attributes["active"] is False
+
+    freezer.move_to(NOW)  # Monday 06:30
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _stop_event_calls(mock_trias) == 1
+    assert hass.states.get(dep_id).state == "2026-11-16T05:33:00+00:00"
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ({}, ["schedule"]),
+        ({"activation": "entity"}, ["entity"]),
+        ({"activation": ["entity", "schedule"]}, ["schedule", "entity"]),
+        ({"activation": ["always", "entity"]}, ["always"]),
+        ({"activation": []}, ["always"]),
+    ],
+)
+def test_activation_of(stored, expected) -> None:
+    """Stored activations of all versions are normalized."""
+    assert activation_of(stored, "schedule") == expected
+    if stored:
+        assert activation_of(stored, "always") == expected
+    else:
+        assert activation_of(stored, "always") == ["always"]
 
 
 async def test_past_departures_drop_without_poll(

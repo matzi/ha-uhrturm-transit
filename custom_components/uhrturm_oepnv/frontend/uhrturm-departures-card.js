@@ -173,9 +173,9 @@ class UhrturmDeparturesCard extends HTMLElement {
     const deps = stateObj.attributes.departures.filter(
       (d) => d.time && !(this._config.hide_cancelled && d.cancelled)
     );
-    return deps.length
-      ? deps.map((d) => this._departureRow(d, now)).join("")
-      : `<div class="empty">${esc(this._t("empty"))}</div>`;
+    if (deps.length) return deps.map((d) => this._departureRow(d, now)).join("");
+    const key = stateObj.attributes.active === false ? "inactive" : "empty";
+    return `<div class="empty">${esc(this._t(key))}</div>`;
   }
 
   // ---------------------------------------------------------------- commute

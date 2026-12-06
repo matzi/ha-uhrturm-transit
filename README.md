@@ -14,8 +14,8 @@ and Switzerland.
 - **Commutes** from stops or addresses to a stop or address: tells you *when to leave*
   and *which station to walk to*, taking your walking times into account.
 - Real-time delays, cancellations, a disruption binary sensor per board/commute.
-- Polls only when useful: commutes only inside a time window or while an entity is on,
-  boards slow down when nothing leaves soon.
+- Polls only when useful: boards and commutes can be limited to a time window and/or
+  to while an entity is on; boards also slow down when nothing leaves soon.
 - Actions for ad-hoc queries (`uhrturm_oepnv.search_stops`, `uhrturm_oepnv.get_departures`, `uhrturm_oepnv.plan_trip`).
   `search_stops` with `addresses: true` also finds addresses; their `geo:LAT,LON` ID
   works as `origin`/`destination` of `plan_trip`.
@@ -56,22 +56,15 @@ Search the stop, pick it, then set:
 | Towards (stop) | Only vehicles that stop there later on. You search by name and pick a stop – or choose the `(*)` entry to match every stop whose name contains the text. |
 | Lines | Comma-separated line names, empty = all |
 | Direction ref | Provider's DirectionRef (`inward`/`outward`, `H`/`R`). Defined per line – combine with *Lines*. Usually *Towards* is the better choice. |
+| Load departures | All the time (default), or only on fixed days/times and/or while an entity is on – see [When data is loaded](#when-data-is-loaded) |
 | Walking time to the stop | Departures you cannot reach anymore are hidden |
 | Disruption threshold | Delay (min) that turns the disruption sensor on |
 | Update interval | Seconds; automatically 5 min while nothing leaves within 30 min |
 
 ### Commute
 
-Add one or more start points, then the destination, then choose when the commute is
-**active** – connections are only requested while it is:
-
-- **On fixed days and times**: weekdays and a time window (e.g. Mon–Fri 06:00–09:00).
-- **While an entity is on**: an `input_boolean`, `switch`, `binary_sensor` or `schedule`
-  helper. Switching it on loads the connections immediately, switching it off clears
-  the sensors. Use it for irregular schedules, e.g. an alarm-clock sensor, a "working
-  from the office today" toggle, or a presence sensor combined in a template.
-
-You can change the activation later with *Edit commute*.
+Add one or more start points, then the destination, then choose when connections are
+loaded (see [When data is loaded](#when-data-is-loaded)) and the display options.
 
 Start points and the destination can each be a **stop** or an **address** – type
 e.g. `Herrengasse 16, Graz` and pick the 🏠 entry:
@@ -90,13 +83,33 @@ later and arrives no later) are dropped.
 
 Configured addresses are removed from diagnostics downloads.
 
+### When data is loaded
+
+Every board and commute has a *Load departures* / *Load connections* option:
+
+- **All the time**: polls around the clock. Cannot be combined with the options below.
+- **Only on fixed days and times**: weekdays and a time window (e.g. Mon–Fri 06:00–09:00).
+- **Only while an entity is on**: an `input_boolean`, `switch`, `binary_sensor` or
+  `schedule` helper. Switching it on loads the data immediately, switching it off
+  clears the sensors. Use it for irregular schedules, e.g. an alarm-clock sensor, a
+  "working from the office today" toggle, or a presence sensor.
+
+The two restrictions can be ticked together: then data is only loaded while the entity
+is on **and** inside the time window (e.g. "office day" toggle, but only Mon–Fri
+06:00–09:00). The days and times and the entity are asked in the following steps.
+
+While not active, no requests are sent: the departure / connection sensors are
+`unknown`, have the attribute `active: false`, and the disruption sensor is `unknown`.
+Boards created before this option load all the time, commutes keep their time window.
+Change it any time with *Edit departure board* / *Edit commute*.
+
 ## Entities
 
 **Departure board**
 
 | Entity | State | Attributes |
 |---|---|---|
-| `sensor.<board>_departure_1` | timestamp (real-time) of the next departure | `index`, `line`, `destination`, `delay`, `platform`, `planned`, `realtime`, `departures` (list) |
+| `sensor.<board>_departure_1` | timestamp (real-time) of the next departure | `index`, `active`, `line`, `destination`, `delay`, `platform`, `planned`, `realtime`, `departures` (list) |
 | `sensor.<board>_departure_2` … `_departure_<n>` | timestamp of the 2nd … n-th departure | same, without list |
 | `binary_sensor.<board>_disruption` | on if a shown departure is cancelled or late | `affected` |
 
@@ -158,7 +171,7 @@ The card shows what the entity carries:
 
 - **Departure board** (`…_departure_1`): one row per departure: a coloured line badge
   (each line gets its own colour), the destination and the minutes until departure
-  (real-time).
+  (real-time). While the board is not active it says so.
 - **Commute** (`…_leave_at`): one row per connection from the `connections` list: the
   line badges (`63 › 1`), the boarding stop, departure → arrival, travel time and
   changes, and the minutes until you have to leave. While the commute is not active it

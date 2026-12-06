@@ -67,6 +67,7 @@
             "towards_query": "Towards (stop)",
             "lines": "Lines",
             "direction_ref": "Direction ref",
+            "activation": "Load departures",
             "count": "Number of departures",
             "min_minutes": "Walking time to the stop",
             "delay_threshold": "Disruption threshold",
@@ -76,10 +77,11 @@
             "towards_query": "Only show vehicles that stop here later on. Searched by name, you pick the stop in the next step. Leave empty for all directions.",
             "lines": "Comma-separated line names, e.g. 58, S1. Empty = all lines.",
             "direction_ref": "Optional DirectionRef as sent by the provider (e.g. inward/outward). Defined per line, so combine it with lines.",
+            "activation": "Either \"All the time\", or one or both restrictions. With both, departures are only loaded while the entity is on inside the time window. While not active no requests are sent and the departure sensors are unknown. You set the days and times and the entity in the next steps.",
             "count": "Creates one sensor per departure (Departure 1 … n).",
             "min_minutes": "Departures you cannot reach anymore are hidden.",
             "delay_threshold": "Delay that switches the disruption sensor on.",
-            "scan_interval": "Polling interval in seconds. Polls less often while nothing leaves within 30 minutes."
+            "scan_interval": "Polling interval in seconds. Polls less often while nothing leaves within 30 minutes. No polling at all while not active."
           }
         },
         "select_towards": {
@@ -88,11 +90,35 @@
           "data": {
             "towards_ref": "Towards"
           }
+        },
+        "schedule": {
+          "title": "Time window",
+          "data": {
+            "weekdays": "Weekdays",
+            "start_time": "Active from",
+            "end_time": "Active until"
+          },
+          "data_description": {
+            "start_time": "Departures are only requested inside this time window. A window over midnight (e.g. 22:00–01:00) belongs to the weekday it starts on."
+          }
+        },
+        "trigger": {
+          "title": "Trigger entity",
+          "data": {
+            "trigger_entity": "Entity"
+          },
+          "data_description": {
+            "trigger_entity": "Departures are only requested while this entity is on, e.g. an input boolean, a switch, a binary sensor (presence, motion at the door …) or a schedule helper. Switching it on loads the departures immediately."
+          }
         }
       },
       "error": {
         "cannot_connect": "Failed to connect to the endpoint.",
-        "no_stops_found": "No stops found."
+        "no_stops_found": "No stops found.",
+        "no_weekdays": "Select at least one weekday.",
+        "empty_window": "Start and end time must differ.",
+        "no_activation": "Select at least one option.",
+        "always_exclusive": "\"All the time\" cannot be combined with a restriction."
       },
       "abort": {
         "entry_not_loaded": "The TRIAS endpoint is not loaded. Fix it first.",
@@ -155,14 +181,14 @@
           "description": "Start points: {stations}\nDestination: {destination}",
           "data": {
             "name": "Name",
-            "activation": "Active",
+            "activation": "Load connections",
             "scan_interval": "Update interval",
             "count": "Number of connections",
             "sensor_count": "Connections with own sensors",
             "delay_threshold": "Disruption threshold"
           },
           "data_description": {
-            "activation": "When connections are requested. While inactive no requests are sent and the sensors are unknown. You set the days and times or the entity in the next step.",
+            "activation": "Either \"All the time\", or one or both restrictions. With both, connections are only loaded while the entity is on inside the time window. While not active no requests are sent and the sensors are unknown. You set the days and times and the entity in the next steps.",
             "scan_interval": "Polling interval in minutes while active.",
             "count": "How many upcoming connections are queried. They are listed in the `connections` attribute of the \"Leave at\" sensor (for templates and automations); this alone creates no extra sensors.",
             "sensor_count": "How many of these connections get their own sensors: leave at, station, boarding stop, route, departure, arrival and delay. Every connection can use a different station and route, so each one gets the full set of 7 sensors.\n\nExample with 2: the next connection is shown by the sensors without a number (\"Leave at\", \"Route\", …), the one after it by \"Leave at (connection 2)\", \"Route (connection 2)\", …\n\nAt most the number of connections. Cancelled connections are skipped.",
@@ -186,7 +212,7 @@
             "trigger_entity": "Entity"
           },
           "data_description": {
-            "trigger_entity": "Connections are requested while this entity is on, e.g. an input boolean, a switch, a binary sensor (presence, alarm clock …) or a schedule helper. Switching it on loads the connections immediately."
+            "trigger_entity": "Connections are only requested while this entity is on, e.g. an input boolean, a switch, a binary sensor (presence, alarm clock …) or a schedule helper. Switching it on loads the connections immediately."
           }
         }
       },
@@ -195,7 +221,9 @@
         "no_stops_found": "No stops or addresses found.",
         "no_weekdays": "Select at least one weekday.",
         "empty_window": "Start and end time must differ.",
-        "sensor_count_too_high": "Must not be higher than the number of connections."
+        "sensor_count_too_high": "Must not be higher than the number of connections.",
+        "no_activation": "Select at least one option.",
+        "always_exclusive": "\"All the time\" cannot be combined with a restriction."
       },
       "abort": {
         "entry_not_loaded": "The TRIAS endpoint is not loaded. Fix it first.",
@@ -206,8 +234,9 @@
   "selector": {
     "activation": {
       "options": {
-        "schedule": "On fixed days and times",
-        "entity": "While an entity is on"
+        "always": "All the time",
+        "schedule": "Only on fixed days and times",
+        "entity": "Only while an entity is on"
       }
     },
     "weekdays": {

@@ -97,8 +97,10 @@ class DepartureSensor(BoardEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Details; the first sensor also carries the full list."""
         dep = self.next_running(self._index)
+        data = self.coordinator.data
         attrs: dict[str, Any] = {
             "index": self._index + 1,
+            "active": bool(data and data.active),
             "stop": self.coordinator.subentry.data.get(CONF_STOP_NAME),
             "line": dep.service.line if dep else None,
             "destination": dep.service.destination if dep else None,

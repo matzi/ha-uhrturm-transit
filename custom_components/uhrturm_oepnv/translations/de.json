@@ -67,6 +67,7 @@
             "towards_query": "Richtung (Haltestelle)",
             "lines": "Linien",
             "direction_ref": "Direction-Ref",
+            "activation": "Abfahrten laden",
             "count": "Anzahl Abfahrten",
             "min_minutes": "Gehzeit zur Haltestelle",
             "delay_threshold": "Schwelle für Störung",
@@ -76,10 +77,11 @@
             "towards_query": "Nur Fahrzeuge anzeigen, die später hier halten. Suche nach Name, die Haltestelle wählst du im nächsten Schritt. Leer = alle Richtungen.",
             "lines": "Liniennamen mit Komma getrennt, z. B. 58, S1. Leer = alle Linien.",
             "direction_ref": "Optionale DirectionRef, wie vom Anbieter geliefert (z. B. inward/outward). Gilt pro Linie, daher mit Linien kombinieren.",
+            "activation": "Entweder „Immer“ oder eine bzw. beide Einschränkungen. Mit beiden werden Abfahrten nur geladen, solange die Entität innerhalb des Zeitfensters eingeschaltet ist. Solange nicht aktiv, werden keine Anfragen gesendet und die Abfahrts-Sensoren sind unbekannt. Tage und Uhrzeiten sowie die Entität legst du in den nächsten Schritten fest.",
             "count": "Legt pro Abfahrt einen Sensor an (Abfahrt 1 … n).",
             "min_minutes": "Abfahrten, die du nicht mehr erreichst, werden ausgeblendet.",
             "delay_threshold": "Ab dieser Verspätung schaltet der Störungs-Sensor ein.",
-            "scan_interval": "Abfrageintervall in Sekunden. Seltener, solange in den nächsten 30 Minuten nichts fährt."
+            "scan_interval": "Abfrageintervall in Sekunden. Seltener, solange in den nächsten 30 Minuten nichts fährt. Solange nicht aktiv, wird gar nicht abgefragt."
           }
         },
         "select_towards": {
@@ -88,11 +90,35 @@
           "data": {
             "towards_ref": "Richtung"
           }
+        },
+        "schedule": {
+          "title": "Zeitfenster",
+          "data": {
+            "weekdays": "Wochentage",
+            "start_time": "Aktiv ab",
+            "end_time": "Aktiv bis"
+          },
+          "data_description": {
+            "start_time": "Abfahrten werden nur in diesem Zeitfenster abgefragt. Ein Fenster über Mitternacht (z. B. 22:00–01:00) gehört zum Wochentag, an dem es beginnt."
+          }
+        },
+        "trigger": {
+          "title": "Auslösende Entität",
+          "data": {
+            "trigger_entity": "Entität"
+          },
+          "data_description": {
+            "trigger_entity": "Abfahrten werden nur abgefragt, solange diese Entität eingeschaltet ist, z. B. ein Eingabe-Boolean, ein Schalter, ein Binärsensor (Anwesenheit, Bewegung an der Tür …) oder ein Zeitplan-Helfer. Beim Einschalten werden die Abfahrten sofort geladen."
+          }
         }
       },
       "error": {
         "cannot_connect": "Verbindung zur Schnittstelle fehlgeschlagen.",
-        "no_stops_found": "Keine Haltestellen gefunden."
+        "no_stops_found": "Keine Haltestellen gefunden.",
+        "no_weekdays": "Mindestens einen Wochentag auswählen.",
+        "empty_window": "Start- und Endzeit müssen sich unterscheiden.",
+        "no_activation": "Mindestens eine Option auswählen.",
+        "always_exclusive": "„Immer“ kann nicht mit einer Einschränkung kombiniert werden."
       },
       "abort": {
         "entry_not_loaded": "Die TRIAS-Schnittstelle ist nicht geladen. Behebe das zuerst.",
@@ -155,14 +181,14 @@
           "description": "Startpunkte: {stations}\nZiel: {destination}",
           "data": {
             "name": "Name",
-            "activation": "Aktiv",
+            "activation": "Verbindungen laden",
             "scan_interval": "Aktualisierungsintervall",
             "count": "Anzahl Verbindungen",
             "sensor_count": "Verbindungen mit eigenen Sensoren",
             "delay_threshold": "Schwelle für Störung"
           },
           "data_description": {
-            "activation": "Wann Verbindungen abgefragt werden. Solange nicht aktiv, werden keine Anfragen gesendet und die Sensoren sind unbekannt. Tage und Uhrzeiten bzw. die Entität legst du im nächsten Schritt fest.",
+            "activation": "Entweder „Immer“ oder eine bzw. beide Einschränkungen. Mit beiden werden Verbindungen nur geladen, solange die Entität innerhalb des Zeitfensters eingeschaltet ist. Solange nicht aktiv, werden keine Anfragen gesendet und die Sensoren sind unbekannt. Tage und Uhrzeiten sowie die Entität legst du in den nächsten Schritten fest.",
             "scan_interval": "Abfrageintervall in Minuten, solange aktiv.",
             "count": "Wie viele der nächsten Verbindungen abgefragt werden. Sie stehen als Liste im Attribut `connections` des Sensors „Losgehen um“ (für Templates und Automationen); eigene Sensoren entstehen dadurch allein nicht.",
             "sensor_count": "Wie viele dieser Verbindungen eigene Sensoren bekommen: Losgehen um, Station, Einstiegshaltestelle, Route, Abfahrt, Ankunft und Verspätung. Jede Verbindung kann eine andere Station und Route haben, deshalb bekommt jede den kompletten Satz aus 7 Sensoren.\n\nBeispiel mit 2: Die nächste Verbindung zeigen die Sensoren ohne Nummer („Losgehen um“, „Route“, …), die übernächste „Losgehen um (Verbindung 2)“, „Route (Verbindung 2)“, …\n\nHöchstens so viele wie „Anzahl Verbindungen“. Ausgefallene Verbindungen werden übersprungen.",
@@ -186,7 +212,7 @@
             "trigger_entity": "Entität"
           },
           "data_description": {
-            "trigger_entity": "Verbindungen werden abgefragt, solange diese Entität eingeschaltet ist, z. B. ein Eingabe-Boolean, ein Schalter, ein Binärsensor (Anwesenheit, Wecker …) oder ein Zeitplan-Helfer. Beim Einschalten werden die Verbindungen sofort geladen."
+            "trigger_entity": "Verbindungen werden nur abgefragt, solange diese Entität eingeschaltet ist, z. B. ein Eingabe-Boolean, ein Schalter, ein Binärsensor (Anwesenheit, Wecker …) oder ein Zeitplan-Helfer. Beim Einschalten werden die Verbindungen sofort geladen."
           }
         }
       },
@@ -195,7 +221,9 @@
         "no_stops_found": "Keine Haltestellen oder Adressen gefunden.",
         "no_weekdays": "Mindestens einen Wochentag auswählen.",
         "empty_window": "Start- und Endzeit müssen sich unterscheiden.",
-        "sensor_count_too_high": "Darf nicht größer als die Anzahl Verbindungen sein."
+        "sensor_count_too_high": "Darf nicht größer als die Anzahl Verbindungen sein.",
+        "no_activation": "Mindestens eine Option auswählen.",
+        "always_exclusive": "„Immer“ kann nicht mit einer Einschränkung kombiniert werden."
       },
       "abort": {
         "entry_not_loaded": "Die TRIAS-Schnittstelle ist nicht geladen. Behebe das zuerst.",
@@ -206,8 +234,9 @@
   "selector": {
     "activation": {
       "options": {
-        "schedule": "An festen Tagen und Uhrzeiten",
-        "entity": "Solange eine Entität eingeschaltet ist"
+        "always": "Immer",
+        "schedule": "Nur an festen Tagen und Uhrzeiten",
+        "entity": "Nur solange eine Entität eingeschaltet ist"
       }
     },
     "weekdays": {
