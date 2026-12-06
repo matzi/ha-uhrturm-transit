@@ -47,6 +47,7 @@ from .api import (
     TriasParseError,
 )
 from .const import (
+    ACTIVATION_ALWAYS,
     ACTIVATION_ENTITY,
     ACTIVATION_SCHEDULE,
     ACTIVATIONS,
@@ -86,6 +87,7 @@ from .const import (
     TRIGGER_DOMAINS,
     WEEKDAYS,
 )
+from .coordinator import activation_of
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -440,6 +442,7 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
         self._stations: list[dict[str, Any]] = []
         self._destination: dict[str, Any] | None = None
         self._data: dict[str, Any] = {}
+        self._activation_data: dict[str, Any] = {}  # schedule / trigger entity
         self._title = ""
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
@@ -560,11 +563,16 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
         """Name, activation, polling and display options."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            if int(user_input[CONF_SENSOR_COUNT]) > int(user_input[CONF_COUNT]):
+            activation = [m for m in ACTIVATIONS if m in user_input.get(CONF_ACTIVATION, [])]
+            if not activation:
+                errors[CONF_ACTIVATION] = "no_activation"
+            elif ACTIVATION_ALWAYS in activation and len(activation) > 1:
+                errors[CONF_ACTIVATION] = "always_exclusive"
+            elif int(user_input[CONF_SENSOR_COUNT]) > int(user_input[CONF_COUNT]):
                 errors[CONF_SENSOR_COUNT] = "sensor_count_too_high"
             else:
                 self._title = user_input[CONF_NAME].strip() or self._title
-                activation = user_input[CONF_ACTIVATION]
+                self._activation_data = {}
                 self._data.update(
                     {
                         CONF_ACTIVATION: activation,
@@ -574,9 +582,11 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
                         CONF_DELAY_THRESHOLD: int(user_input[CONF_DELAY_THRESHOLD]),
                     }
                 )
-                if activation == ACTIVATION_ENTITY:
+                if ACTIVATION_SCHEDULE in activation:
+                    return await self.async_step_schedule()
+                if ACTIVATION_ENTITY in activation:
                     return await self.async_step_trigger()
-                return await self.async_step_schedule()
+                return self._finish()
 
         schema = vol.Schema(
             {
@@ -584,6 +594,7 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
                 vol.Required(CONF_ACTIVATION): SelectSelector(
                     SelectSelectorConfig(
                         options=ACTIVATIONS,
+                        multiple=True,
                         mode=SelectSelectorMode.LIST,
                         translation_key="activation",
                     )
@@ -596,7 +607,7 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
         )
         suggested = {
             CONF_NAME: self._title,
-            CONF_ACTIVATION: self._data.get(CONF_ACTIVATION, ACTIVATION_SCHEDULE),
+            CONF_ACTIVATION: activation_of(self._data),
             CONF_SCAN_INTERVAL: self._data.get(CONF_SCAN_INTERVAL, DEFAULT_COMMUTE_SCAN_INTERVAL),
             CONF_COUNT: self._data.get(CONF_COUNT, DEFAULT_COUNT),
             CONF_SENSOR_COUNT: self._data.get(CONF_SENSOR_COUNT, DEFAULT_SENSOR_COUNT),
@@ -623,13 +634,16 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
             elif user_input[CONF_START_TIME] == user_input[CONF_END_TIME]:
                 errors[CONF_END_TIME] = "empty_window"
             else:
-                return self._finish(
+                self._activation_data.update(
                     {
                         CONF_WEEKDAYS: [d for d in WEEKDAYS if d in user_input[CONF_WEEKDAYS]],
                         CONF_START_TIME: user_input[CONF_START_TIME],
                         CONF_END_TIME: user_input[CONF_END_TIME],
                     }
                 )
+                if ACTIVATION_ENTITY in self._data[CONF_ACTIVATION]:
+                    return await self.async_step_trigger()
+                return self._finish()
 
         schema = vol.Schema(
             {
@@ -661,7 +675,8 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
     ) -> SubentryFlowResult:
         """Active while an entity is on."""
         if user_input is not None:
-            return self._finish({CONF_TRIGGER_ENTITY: user_input[CONF_TRIGGER_ENTITY]})
+            self._activation_data[CONF_TRIGGER_ENTITY] = user_input[CONF_TRIGGER_ENTITY]
+            return self._finish()
 
         schema = vol.Schema(
             {
@@ -678,12 +693,12 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
             data_schema=self.add_suggested_values_to_schema(schema, user_input or suggested),
         )
 
-    def _finish(self, activation_data: dict[str, Any]) -> SubentryFlowResult:
+    def _finish(self) -> SubentryFlowResult:
         data = {
             CONF_STATIONS: self._stations,
             CONF_DESTINATION: self._destination,
             CONF_ACTIVATION: self._data[CONF_ACTIVATION],
-            **activation_data,
+            **self._activation_data,
             CONF_SCAN_INTERVAL: self._data[CONF_SCAN_INTERVAL],
             CONF_COUNT: self._data[CONF_COUNT],
             CONF_SENSOR_COUNT: self._data[CONF_SENSOR_COUNT],

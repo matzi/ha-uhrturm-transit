@@ -15,6 +15,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.uhrturm_oepnv.const import (
+    ACTIVATION_ALWAYS,
     ACTIVATION_ENTITY,
     ACTIVATION_SCHEDULE,
     CONF_ACTIVATION,
@@ -283,7 +284,7 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
 
     settings = {
         CONF_NAME: "Arbeit",
-        CONF_ACTIVATION: ACTIVATION_SCHEDULE,
+        CONF_ACTIVATION: [],
         CONF_SCAN_INTERVAL: 2,
         CONF_COUNT: 3,
         CONF_SENSOR_COUNT: 4,
@@ -291,6 +292,15 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     }
     # the sensor-count field exists only in the commute settings
     assert CONF_SENSOR_COUNT in result["data_schema"].schema
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
+    assert result["errors"] == {CONF_ACTIVATION: "no_activation"}
+
+    # "always" excludes the restrictions
+    settings[CONF_ACTIVATION] = [ACTIVATION_ALWAYS, ACTIVATION_SCHEDULE]
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
+    assert result["errors"] == {CONF_ACTIVATION: "always_exclusive"}
+
+    settings[CONF_ACTIVATION] = [ACTIVATION_SCHEDULE]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
     assert result["errors"] == {CONF_SENSOR_COUNT: "sensor_count_too_high"}
 
@@ -312,7 +322,7 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     await hass.async_block_till_done()
 
     sub = next(s for s in config_entry.subentries.values() if s.title == "Arbeit")
-    assert sub.data[CONF_ACTIVATION] == ACTIVATION_SCHEDULE
+    assert sub.data[CONF_ACTIVATION] == [ACTIVATION_SCHEDULE]
     assert sub.data[CONF_WEEKDAYS] == ["mon", "fri"]
     assert sub.data[CONF_COUNT] == 3
     assert sub.data[CONF_SENSOR_COUNT] == 2
@@ -335,7 +345,7 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
 
     # switch to an entity trigger: the schedule is dropped
     result = await config_entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
-    settings[CONF_ACTIVATION] = ACTIVATION_ENTITY
+    settings[CONF_ACTIVATION] = [ACTIVATION_ENTITY]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
     assert result["step_id"] == "trigger"
     result = await hass.config_entries.subentries.async_configure(
@@ -344,17 +354,67 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     assert result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
     sub = config_entry.subentries[sub.subentry_id]
-    assert sub.data[CONF_ACTIVATION] == ACTIVATION_ENTITY
+    assert sub.data[CONF_ACTIVATION] == [ACTIVATION_ENTITY]
     assert sub.data[CONF_TRIGGER_ENTITY] == "input_boolean.commute"
     assert CONF_WEEKDAYS not in sub.data
     assert sub.data[CONF_COUNT] == 3
 
-    # the trigger entity is suggested when editing again
+    # both restrictions: schedule, then entity (suggested from before)
     result = await config_entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    settings[CONF_ACTIVATION] = [ACTIVATION_ENTITY, ACTIVATION_SCHEDULE]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
+    assert result["step_id"] == "schedule"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], schedule)
     assert result["step_id"] == "trigger"
     key = next(k for k in result["data_schema"].schema if k == CONF_TRIGGER_ENTITY)
     assert key.description == {"suggested_value": "input_boolean.commute"}
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_TRIGGER_ENTITY: "input_boolean.commute"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    sub = config_entry.subentries[sub.subentry_id]
+    assert sub.data[CONF_ACTIVATION] == [ACTIVATION_SCHEDULE, ACTIVATION_ENTITY]
+    assert sub.data[CONF_WEEKDAYS] == ["mon", "fri"]
+    assert sub.data[CONF_TRIGGER_ENTITY] == "input_boolean.commute"
+
+    # all the time: no further step, schedule and entity are dropped
+    result = await config_entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    key = next(k for k in result["data_schema"].schema if k == CONF_ACTIVATION)
+    assert key.description == {"suggested_value": [ACTIVATION_SCHEDULE, ACTIVATION_ENTITY]}
+    settings[CONF_ACTIVATION] = [ACTIVATION_ALWAYS]
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    sub = config_entry.subentries[sub.subentry_id]
+    assert sub.data[CONF_ACTIVATION] == [ACTIVATION_ALWAYS]
+    assert CONF_WEEKDAYS not in sub.data
+    assert CONF_TRIGGER_ENTITY not in sub.data
+
+
+@pytest.mark.parametrize(
+    ("stored", "suggested"),
+    [
+        (None, [ACTIVATION_SCHEDULE]),  # before the option existed
+        (ACTIVATION_ENTITY, [ACTIVATION_ENTITY]),  # single choice of 0.4.0
+        ([ACTIVATION_ALWAYS], [ACTIVATION_ALWAYS]),
+    ],
+)
+async def test_commute_reconfigure_old_activation(
+    hass: HomeAssistant, config_entry, mock_trias, stored, suggested
+) -> None:
+    """Older stored activations are shown in the new form."""
+    sub = next(s for s in config_entry.subentries.values() if s.subentry_type == SUBENTRY_COMMUTE)
+    config_entry.add_to_hass(hass)
+    data = {k: v for k, v in sub.data.items() if k != CONF_ACTIVATION}
+    if stored is not None:
+        data[CONF_ACTIVATION] = stored
+    hass.config_entries.async_update_subentry(config_entry, sub, data=data)
+    await setup_entry(hass, config_entry)
+
+    result = await config_entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    key = next(k for k in result["data_schema"].schema if k == CONF_ACTIVATION)
+    assert key.description == {"suggested_value": suggested}
 
 
 async def test_commute_subentry_addresses(hass: HomeAssistant, config_entry, mock_trias) -> None:
@@ -389,7 +449,7 @@ async def test_commute_subentry_addresses(hass: HomeAssistant, config_entry, moc
         result["flow_id"],
         {
             CONF_NAME: "Tür zu Tür",
-            CONF_ACTIVATION: ACTIVATION_SCHEDULE,
+            CONF_ACTIVATION: [ACTIVATION_SCHEDULE],
             CONF_SCAN_INTERVAL: 2,
             CONF_COUNT: 3,
             CONF_SENSOR_COUNT: 1,

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import STATE_ON
@@ -26,8 +28,10 @@ from .api import (
     plan_commute,
 )
 from .const import (
+    ACTIVATION_ALWAYS,
     ACTIVATION_ENTITY,
     ACTIVATION_SCHEDULE,
+    ACTIVATIONS,
     CONF_ACTIVATION,
     CONF_COUNT,
     CONF_DESTINATION,
@@ -190,6 +194,19 @@ class BoardCoordinator(DataUpdateCoordinator[BoardData]):
         return BoardData(departures=deps, fetched_at=now, messages=messages)
 
 
+def activation_of(data: Mapping[str, Any]) -> list[str]:
+    """Activation of a commute subentry, as a list in canonical order."""
+    value = data.get(CONF_ACTIVATION)
+    if value is None:
+        return [ACTIVATION_SCHEDULE]  # saved before the option existed
+    if isinstance(value, str):
+        value = [value]  # saved when only one mode could be chosen
+    modes = [m for m in ACTIVATIONS if m in value]
+    if not modes or ACTIVATION_ALWAYS in modes:
+        return [ACTIVATION_ALWAYS]
+    return modes
+
+
 def _parse_time(value: str, default: str) -> time:
     try:
         return time.fromisoformat(value)
@@ -221,8 +238,7 @@ class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
         self.destination = Place(
             ref=dest[CONF_REF], name=dest["name"], walk_min=int(dest.get(CONF_WALK_MIN, 0))
         )
-        # commutes saved before the option existed use the schedule
-        self.activation = data.get(CONF_ACTIVATION, ACTIVATION_SCHEDULE)
+        self.activation = set(activation_of(data))
         self.trigger_entity: str | None = data.get(CONF_TRIGGER_ENTITY)
         self.weekdays = {WEEKDAYS.index(d) for d in data.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS)}
         self.start = _parse_time(data.get(CONF_START_TIME), DEFAULT_START_TIME)
@@ -243,7 +259,7 @@ class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
 
     async def _async_setup(self) -> None:
         """Refresh as soon as the trigger entity switches on or off."""
-        if self.activation != ACTIVATION_ENTITY or not self.trigger_entity:
+        if ACTIVATION_ENTITY not in self.activation or not self.trigger_entity:
             return
 
         @callback
@@ -259,11 +275,14 @@ class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
         )
 
     def is_active(self, now: datetime) -> bool:
-        """Should connections be requested right now?"""
-        if self.activation == ACTIVATION_ENTITY:
-            state = self.hass.states.get(self.trigger_entity) if self.trigger_entity else None
-            return state is not None and state.state == STATE_ON
-        return self._in_window(now)
+        """Should connections be requested right now? All restrictions must be met."""
+        schedule_ok = ACTIVATION_SCHEDULE not in self.activation or self._in_window(now)
+        entity_ok = ACTIVATION_ENTITY not in self.activation or self._entity_on()
+        return schedule_ok and entity_ok
+
+    def _entity_on(self) -> bool:
+        state = self.hass.states.get(self.trigger_entity) if self.trigger_entity else None
+        return state is not None and state.state == STATE_ON
 
     def _in_window(self, now: datetime) -> bool:
         """Is `now` inside the configured time window?"""
@@ -278,8 +297,8 @@ class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
         return False
 
     def _until_active(self, now: datetime) -> timedelta:
-        if self.activation == ACTIVATION_ENTITY:
-            return INACTIVE_COMMUTE_INTERVAL  # the state listener refreshes on change
+        if ACTIVATION_SCHEDULE not in self.activation or self._in_window(now):
+            return INACTIVE_COMMUTE_INTERVAL  # waiting for the entity: the listener refreshes
         start_today = now.replace(
             hour=self.start.hour, minute=self.start.minute, second=0, microsecond=0
         )

@@ -62,14 +62,19 @@ Search the stop, pick it, then set:
 
 ### Commute
 
-Add one or more start points, then the destination, then choose when the commute is
-**active** – connections are only requested while it is:
+Add one or more start points, then the destination, then choose when connections are
+**loaded**:
 
-- **On fixed days and times**: weekdays and a time window (e.g. Mon–Fri 06:00–09:00).
-- **While an entity is on**: an `input_boolean`, `switch`, `binary_sensor` or `schedule`
-  helper. Switching it on loads the connections immediately, switching it off clears
-  the sensors. Use it for irregular schedules, e.g. an alarm-clock sensor, a "working
-  from the office today" toggle, or a presence sensor combined in a template.
+- **All the time**: polls around the clock. Cannot be combined with the options below.
+- **Only on fixed days and times**: weekdays and a time window (e.g. Mon–Fri 06:00–09:00).
+- **Only while an entity is on**: an `input_boolean`, `switch`, `binary_sensor` or
+  `schedule` helper. Switching it on loads the connections immediately, switching it off
+  clears the sensors. Use it for irregular schedules, e.g. an alarm-clock sensor, a
+  "working from the office today" toggle, or a presence sensor combined in a template.
+
+The two restrictions can be ticked together: then connections are only loaded while the
+entity is on **and** inside the time window (e.g. "office day" toggle, but only Mon–Fri
+06:00–09:00).
 
 You can change the activation later with *Edit commute*.
 
