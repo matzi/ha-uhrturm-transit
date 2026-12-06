@@ -7,8 +7,10 @@ from datetime import datetime, time, timedelta
 import logging
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import STATE_ON
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -24,6 +26,9 @@ from .api import (
     plan_commute,
 )
 from .const import (
+    ACTIVATION_ENTITY,
+    ACTIVATION_SCHEDULE,
+    CONF_ACTIVATION,
     CONF_COUNT,
     CONF_DESTINATION,
     CONF_DIRECTION_REF,
@@ -38,6 +43,7 @@ from .const import (
     CONF_STOP_REF,
     CONF_TOWARDS_NAME,
     CONF_TOWARDS_REF,
+    CONF_TRIGGER_ENTITY,
     CONF_WALK_MIN,
     CONF_WEEKDAYS,
     DEFAULT_BOARD_SCAN_INTERVAL,
@@ -215,6 +221,9 @@ class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
         self.destination = Place(
             ref=dest[CONF_REF], name=dest["name"], walk_min=int(dest.get(CONF_WALK_MIN, 0))
         )
+        # commutes saved before the option existed use the schedule
+        self.activation = data.get(CONF_ACTIVATION, ACTIVATION_SCHEDULE)
+        self.trigger_entity: str | None = data.get(CONF_TRIGGER_ENTITY)
         self.weekdays = {WEEKDAYS.index(d) for d in data.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS)}
         self.start = _parse_time(data.get(CONF_START_TIME), DEFAULT_START_TIME)
         self.end = _parse_time(data.get(CONF_END_TIME), DEFAULT_END_TIME)
@@ -232,7 +241,31 @@ class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
             update_interval=self._base_interval,
         )
 
+    async def _async_setup(self) -> None:
+        """Refresh as soon as the trigger entity switches on or off."""
+        if self.activation != ACTIVATION_ENTITY or not self.trigger_entity:
+            return
+
+        @callback
+        def _on_change(event: Event[EventStateChangedData]) -> None:
+            old, new = event.data["old_state"], event.data["new_state"]
+            if (old is not None and old.state == STATE_ON) != (
+                new is not None and new.state == STATE_ON
+            ):
+                self.config_entry.async_create_task(self.hass, self.async_request_refresh())
+
+        self.config_entry.async_on_unload(
+            async_track_state_change_event(self.hass, [self.trigger_entity], _on_change)
+        )
+
     def is_active(self, now: datetime) -> bool:
+        """Should connections be requested right now?"""
+        if self.activation == ACTIVATION_ENTITY:
+            state = self.hass.states.get(self.trigger_entity) if self.trigger_entity else None
+            return state is not None and state.state == STATE_ON
+        return self._in_window(now)
+
+    def _in_window(self, now: datetime) -> bool:
         """Is `now` inside the configured time window?"""
         t = now.time().replace(tzinfo=None)
         if self.start <= self.end:
@@ -245,6 +278,8 @@ class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
         return False
 
     def _until_active(self, now: datetime) -> timedelta:
+        if self.activation == ACTIVATION_ENTITY:
+            return INACTIVE_COMMUTE_INTERVAL  # the state listener refreshes on change
         start_today = now.replace(
             hour=self.start.hour, minute=self.start.minute, second=0, microsecond=0
         )
