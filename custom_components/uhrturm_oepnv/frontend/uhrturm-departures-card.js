@@ -29,12 +29,12 @@ const PALETTE = [
 const TEXTS = {
   en: {
     now: "now", cancelled: "cancelled", empty: "No departures", unavailable: "Entity unavailable",
-    no_connections: "No connections", inactive: "Outside the time window",
+    no_connections: "No connections", inactive: "Not active",
     direct: "direct", change: "change", changes: "changes", leave: "leave in",
   },
   de: {
     now: "jetzt", cancelled: "entfällt", empty: "Keine Abfahrten", unavailable: "Entität nicht verfügbar",
-    no_connections: "Keine Verbindungen", inactive: "Außerhalb des Zeitfensters",
+    no_connections: "Keine Verbindungen", inactive: "Nicht aktiv",
     direct: "direkt", change: "Umstieg", changes: "Umstiege", leave: "los in",
   },
 };

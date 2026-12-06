@@ -15,6 +15,9 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.uhrturm_oepnv.const import (
+    ACTIVATION_ENTITY,
+    ACTIVATION_SCHEDULE,
+    CONF_ACTIVATION,
     CONF_COUNT,
     CONF_DELAY_THRESHOLD,
     CONF_DESTINATION,
@@ -31,6 +34,7 @@ from custom_components.uhrturm_oepnv.const import (
     CONF_TOWARDS_NAME,
     CONF_TOWARDS_QUERY,
     CONF_TOWARDS_REF,
+    CONF_TRIGGER_ENTITY,
     CONF_WALK_MIN,
     CONF_WEEKDAYS,
     DOMAIN,
@@ -279,9 +283,7 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
 
     settings = {
         CONF_NAME: "Arbeit",
-        CONF_WEEKDAYS: [],
-        CONF_START_TIME: "06:00:00",
-        CONF_END_TIME: "08:30:00",
+        CONF_ACTIVATION: ACTIVATION_SCHEDULE,
         CONF_SCAN_INTERVAL: 2,
         CONF_COUNT: 3,
         CONF_SENSOR_COUNT: 4,
@@ -290,18 +292,27 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     # the sensor-count field exists only in the commute settings
     assert CONF_SENSOR_COUNT in result["data_schema"].schema
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
-    assert result["errors"] == {CONF_WEEKDAYS: "no_weekdays"}
-
-    settings[CONF_WEEKDAYS] = ["fri", "mon"]
-    result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
     assert result["errors"] == {CONF_SENSOR_COUNT: "sensor_count_too_high"}
 
     settings[CONF_SENSOR_COUNT] = 2
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
+    assert result["step_id"] == "schedule"
+
+    schedule = {CONF_WEEKDAYS: [], CONF_START_TIME: "06:00:00", CONF_END_TIME: "06:00:00"}
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], schedule)
+    assert result["errors"] == {CONF_WEEKDAYS: "no_weekdays"}
+
+    schedule[CONF_WEEKDAYS] = ["fri", "mon"]
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], schedule)
+    assert result["errors"] == {CONF_END_TIME: "empty_window"}
+
+    schedule[CONF_END_TIME] = "08:30:00"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], schedule)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
     sub = next(s for s in config_entry.subentries.values() if s.title == "Arbeit")
+    assert sub.data[CONF_ACTIVATION] == ACTIVATION_SCHEDULE
     assert sub.data[CONF_WEEKDAYS] == ["mon", "fri"]
     assert sub.data[CONF_COUNT] == 3
     assert sub.data[CONF_SENSOR_COUNT] == 2
@@ -312,13 +323,38 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
 
     result = await config_entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
     assert result["step_id"] == "settings"
-    settings[CONF_END_TIME] = "09:30:00"
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
+    assert result["step_id"] == "schedule"
+    schedule[CONF_END_TIME] = "09:30:00"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], schedule)
     assert result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
     sub = config_entry.subentries[sub.subentry_id]
     assert sub.data[CONF_END_TIME] == "09:30:00"
     assert sub.data[CONF_STATIONS][0][CONF_REF] == "at:46:5001"
+
+    # switch to an entity trigger: the schedule is dropped
+    result = await config_entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    settings[CONF_ACTIVATION] = ACTIVATION_ENTITY
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
+    assert result["step_id"] == "trigger"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_TRIGGER_ENTITY: "input_boolean.commute"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    sub = config_entry.subentries[sub.subentry_id]
+    assert sub.data[CONF_ACTIVATION] == ACTIVATION_ENTITY
+    assert sub.data[CONF_TRIGGER_ENTITY] == "input_boolean.commute"
+    assert CONF_WEEKDAYS not in sub.data
+    assert sub.data[CONF_COUNT] == 3
+
+    # the trigger entity is suggested when editing again
+    result = await config_entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
+    assert result["step_id"] == "trigger"
+    key = next(k for k in result["data_schema"].schema if k == CONF_TRIGGER_ENTITY)
+    assert key.description == {"suggested_value": "input_boolean.commute"}
 
 
 async def test_commute_subentry_addresses(hass: HomeAssistant, config_entry, mock_trias) -> None:
@@ -353,14 +389,16 @@ async def test_commute_subentry_addresses(hass: HomeAssistant, config_entry, moc
         result["flow_id"],
         {
             CONF_NAME: "Tür zu Tür",
-            CONF_WEEKDAYS: ["mon"],
-            CONF_START_TIME: "06:00:00",
-            CONF_END_TIME: "09:00:00",
+            CONF_ACTIVATION: ACTIVATION_SCHEDULE,
             CONF_SCAN_INTERVAL: 2,
             CONF_COUNT: 3,
             CONF_SENSOR_COUNT: 1,
             CONF_DELAY_THRESHOLD: 5,
         },
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_WEEKDAYS: ["mon"], CONF_START_TIME: "06:00:00", CONF_END_TIME: "09:00:00"},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()

@@ -146,6 +146,55 @@ async def test_commute_outside_window(
     )
 
 
+async def test_commute_entity_trigger(
+    hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
+) -> None:
+    """With an entity trigger the commute is active only while the entity is on."""
+    freezer.move_to(NOW)
+    sub = next(s for s in config_entry.subentries.values() if s.subentry_type == "commute")
+    config_entry.add_to_hass(hass)
+    data = {k: v for k, v in sub.data.items() if k not in ("weekdays", "start_time", "end_time")}
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        sub,
+        data={**data, "activation": "entity", "trigger_entity": "input_boolean.commute"},
+    )
+    hass.states.async_set("input_boolean.commute", STATE_OFF)
+    await setup_entry(hass, config_entry)
+
+    def trip_calls() -> int:
+        return sum(b"<TripRequest>" in c[2] for c in mock_trias.mock_calls)
+
+    # off: no requests, although NOW is inside the (ignored) default time window
+    leave_id = _entity_id(hass, config_entry, "commute", "leave_at")
+    assert trip_calls() == 0
+    assert hass.states.get(leave_id).state == STATE_UNKNOWN
+    assert hass.states.get(leave_id).attributes["active"] is False
+
+    # switching on loads the connections right away
+    hass.states.async_set("input_boolean.commute", STATE_ON)
+    await hass.async_block_till_done()
+    assert trip_calls() == 3  # one per station
+    leave = hass.states.get(leave_id)
+    assert leave.state == "2026-11-16T05:35:00+00:00"
+    assert leave.attributes["active"] is True
+
+    # attribute-only changes do not trigger a request
+    hass.states.async_set("input_boolean.commute", STATE_ON, {"friendly_name": "x"})
+    await hass.async_block_till_done()
+    assert trip_calls() == 3
+
+    # switching off clears the sensors without a request; refreshes are debounced,
+    # so a flapping entity cannot flood the API
+    hass.states.async_set("input_boolean.commute", STATE_OFF)
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=11))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert trip_calls() == 3
+    assert hass.states.get(leave_id).state == STATE_UNKNOWN
+
+
 async def test_past_departures_drop_without_poll(
     hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
 ) -> None:

@@ -14,8 +14,8 @@ and Switzerland.
 - **Commutes** from stops or addresses to a stop or address: tells you *when to leave*
   and *which station to walk to*, taking your walking times into account.
 - Real-time delays, cancellations, a disruption binary sensor per board/commute.
-- Polls only when useful: commutes only inside a time window, boards slow down when
-  nothing leaves soon.
+- Polls only when useful: commutes only inside a time window or while an entity is on,
+  boards slow down when nothing leaves soon.
 - Actions for ad-hoc queries (`uhrturm_oepnv.search_stops`, `uhrturm_oepnv.get_departures`, `uhrturm_oepnv.plan_trip`).
   `search_stops` with `addresses: true` also finds addresses; their `geo:LAT,LON` ID
   works as `origin`/`destination` of `plan_trip`.
@@ -62,8 +62,16 @@ Search the stop, pick it, then set:
 
 ### Commute
 
-Add one or more start points, then the destination, then weekdays and a time window.
-Connections are only requested inside the window.
+Add one or more start points, then the destination, then choose when the commute is
+**active** – connections are only requested while it is:
+
+- **On fixed days and times**: weekdays and a time window (e.g. Mon–Fri 06:00–09:00).
+- **While an entity is on**: an `input_boolean`, `switch`, `binary_sensor` or `schedule`
+  helper. Switching it on loads the connections immediately, switching it off clears
+  the sensors. Use it for irregular schedules, e.g. an alarm-clock sensor, a "working
+  from the office today" toggle, or a presence sensor combined in a template.
+
+You can change the activation later with *Edit commute*.
 
 Start points and the destination can each be a **stop** or an **address** – type
 e.g. `Herrengasse 16, Graz` and pick the 🏠 entry:
@@ -126,7 +134,7 @@ Cancelled connections are skipped by these sensors (they still appear in `connec
 and trigger the disruption sensor); sensors without a connection are `unknown`.
 Lowering n removes the surplus sensors.
 
-Outside the time window the commute sensors are `unknown`. The large list attributes
+While the commute is not active the sensors are `unknown`. The large list attributes
 (`departures`, `connections`) are excluded from the recorder.
 
 ## Dashboard card
@@ -153,7 +161,8 @@ The card shows what the entity carries:
   (real-time).
 - **Commute** (`…_leave_at`): one row per connection from the `connections` list: the
   line badges (`63 › 1`), the boarding stop, departure → arrival, travel time and
-  changes, and the minutes until you have to leave. Outside the time window it says so.
+  changes, and the minutes until you have to leave. While the commute is not active it
+  says so.
 
 Delays are red and show the delay (`7 min +2`); cancelled entries are struck through.
 

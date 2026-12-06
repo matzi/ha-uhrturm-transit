@@ -155,20 +155,38 @@
           "description": "Startpunkte: {stations}\nZiel: {destination}",
           "data": {
             "name": "Name",
-            "weekdays": "Wochentage",
-            "start_time": "Aktiv ab",
-            "end_time": "Aktiv bis",
+            "activation": "Aktiv",
             "scan_interval": "Aktualisierungsintervall",
             "count": "Anzahl Verbindungen",
             "sensor_count": "Verbindungen mit eigenen Sensoren",
             "delay_threshold": "Schwelle für Störung"
           },
           "data_description": {
-            "start_time": "Verbindungen werden nur in diesem Zeitfenster abgefragt, außerhalb sind die Sensoren unbekannt.",
-            "scan_interval": "Abfrageintervall in Minuten innerhalb des Zeitfensters.",
+            "activation": "Wann Verbindungen abgefragt werden. Solange nicht aktiv, werden keine Anfragen gesendet und die Sensoren sind unbekannt. Tage und Uhrzeiten bzw. die Entität legst du im nächsten Schritt fest.",
+            "scan_interval": "Abfrageintervall in Minuten, solange aktiv.",
             "count": "Wie viele der nächsten Verbindungen abgefragt werden. Sie stehen als Liste im Attribut `connections` des Sensors „Losgehen um“ (für Templates und Automationen); eigene Sensoren entstehen dadurch allein nicht.",
             "sensor_count": "Wie viele dieser Verbindungen eigene Sensoren bekommen: Losgehen um, Station, Einstiegshaltestelle, Route, Abfahrt, Ankunft und Verspätung. Jede Verbindung kann eine andere Station und Route haben, deshalb bekommt jede den kompletten Satz aus 7 Sensoren.\n\nBeispiel mit 2: Die nächste Verbindung zeigen die Sensoren ohne Nummer („Losgehen um“, „Route“, …), die übernächste „Losgehen um (Verbindung 2)“, „Route (Verbindung 2)“, …\n\nHöchstens so viele wie „Anzahl Verbindungen“. Ausgefallene Verbindungen werden übersprungen.",
             "delay_threshold": "Ab dieser Verspätung schaltet der Störungs-Sensor ein."
+          }
+        },
+        "schedule": {
+          "title": "Zeitfenster",
+          "data": {
+            "weekdays": "Wochentage",
+            "start_time": "Aktiv ab",
+            "end_time": "Aktiv bis"
+          },
+          "data_description": {
+            "start_time": "Verbindungen werden nur in diesem Zeitfenster abgefragt. Ein Fenster über Mitternacht (z. B. 22:00–01:00) gehört zum Wochentag, an dem es beginnt."
+          }
+        },
+        "trigger": {
+          "title": "Auslösende Entität",
+          "data": {
+            "trigger_entity": "Entität"
+          },
+          "data_description": {
+            "trigger_entity": "Verbindungen werden abgefragt, solange diese Entität eingeschaltet ist, z. B. ein Eingabe-Boolean, ein Schalter, ein Binärsensor (Anwesenheit, Wecker …) oder ein Zeitplan-Helfer. Beim Einschalten werden die Verbindungen sofort geladen."
           }
         }
       },
@@ -186,6 +204,12 @@
     }
   },
   "selector": {
+    "activation": {
+      "options": {
+        "schedule": "An festen Tagen und Uhrzeiten",
+        "entity": "Solange eine Entität eingeschaltet ist"
+      }
+    },
     "weekdays": {
       "options": {
         "mon": "Montag",
