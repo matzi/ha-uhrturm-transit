@@ -94,6 +94,8 @@ _LOGGER = logging.getLogger(__name__)
 CONF_QUERY = "query"
 NAME_MATCH = "__name__"
 VALIDATION_QUERY = "Bahnhof"
+# stored only for the restrictions that are selected
+_ACTIVATION_DETAILS = (CONF_WEEKDAYS, CONF_START_TIME, CONF_END_TIME, CONF_TRIGGER_ENTITY)
 
 
 def _number(minimum: int, maximum: int, unit: str | None = None, step: int = 1) -> NumberSelector:
@@ -265,6 +267,119 @@ class _TriasSubentryFlow(ConfigSubentryFlow):
             SelectSelectorConfig(options=options + (extra or []), mode=SelectSelectorMode.DROPDOWN)
         )
 
+    # ------------------------------------------------------------ activation
+    # Subclasses keep the subentry data in self._data and implement _save().
+
+    _default_activation = ACTIVATION_ALWAYS  # for subentries saved before the option
+    _data: dict[str, Any]
+    _activation_data: dict[str, Any]
+
+    @staticmethod
+    def _activation_selector() -> SelectSelector:
+        return SelectSelector(
+            SelectSelectorConfig(
+                options=ACTIVATIONS,
+                multiple=True,
+                mode=SelectSelectorMode.LIST,
+                translation_key="activation",
+            )
+        )
+
+    def _suggested_activation(self) -> list[str]:
+        return activation_of(self._data, self._default_activation)
+
+    @staticmethod
+    def _check_activation(user_input: dict[str, Any], errors: dict[str, str]) -> list[str]:
+        """Selected activation in canonical order; sets an error if invalid."""
+        activation = [m for m in ACTIVATIONS if m in user_input.get(CONF_ACTIVATION, [])]
+        if not activation:
+            errors[CONF_ACTIVATION] = "no_activation"
+        elif ACTIVATION_ALWAYS in activation and len(activation) > 1:
+            errors[CONF_ACTIVATION] = "always_exclusive"
+        return activation
+
+    async def _async_step_activation(self) -> SubentryFlowResult:
+        """Ask for the details of the selected restrictions, then save."""
+        self._activation_data = {}
+        if ACTIVATION_SCHEDULE in self._data[CONF_ACTIVATION]:
+            return await self.async_step_schedule()
+        if ACTIVATION_ENTITY in self._data[CONF_ACTIVATION]:
+            return await self.async_step_trigger()
+        return self._save()
+
+    async def async_step_schedule(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Active on fixed weekdays inside a time window."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if not user_input.get(CONF_WEEKDAYS):
+                errors[CONF_WEEKDAYS] = "no_weekdays"
+            elif user_input[CONF_START_TIME] == user_input[CONF_END_TIME]:
+                errors[CONF_END_TIME] = "empty_window"
+            else:
+                self._activation_data.update(
+                    {
+                        CONF_WEEKDAYS: [d for d in WEEKDAYS if d in user_input[CONF_WEEKDAYS]],
+                        CONF_START_TIME: user_input[CONF_START_TIME],
+                        CONF_END_TIME: user_input[CONF_END_TIME],
+                    }
+                )
+                if ACTIVATION_ENTITY in self._data[CONF_ACTIVATION]:
+                    return await self.async_step_trigger()
+                return self._save()
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_WEEKDAYS): SelectSelector(
+                    SelectSelectorConfig(
+                        options=WEEKDAYS,
+                        multiple=True,
+                        mode=SelectSelectorMode.LIST,
+                        translation_key="weekdays",
+                    )
+                ),
+                vol.Required(CONF_START_TIME): TimeSelector(),
+                vol.Required(CONF_END_TIME): TimeSelector(),
+            }
+        )
+        suggested = {
+            CONF_WEEKDAYS: self._data.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS),
+            CONF_START_TIME: self._data.get(CONF_START_TIME, DEFAULT_START_TIME),
+            CONF_END_TIME: self._data.get(CONF_END_TIME, DEFAULT_END_TIME),
+        }
+        return self.async_show_form(
+            step_id="schedule",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or suggested),
+            errors=errors,
+        )
+
+    async def async_step_trigger(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Active while an entity is on."""
+        if user_input is not None:
+            self._activation_data[CONF_TRIGGER_ENTITY] = user_input[CONF_TRIGGER_ENTITY]
+            return self._save()
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TRIGGER_ENTITY): EntitySelector(
+                    EntitySelectorConfig(domain=TRIGGER_DOMAINS)
+                ),
+            }
+        )
+        suggested: dict[str, Any] = {}
+        if trigger := self._data.get(CONF_TRIGGER_ENTITY):
+            suggested[CONF_TRIGGER_ENTITY] = trigger
+        return self.async_show_form(
+            step_id="trigger",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or suggested),
+        )
+
+    def _save(self) -> SubentryFlowResult:
+        raise NotImplementedError
+
 
 # --------------------------------------------------------------------------- departure board
 
@@ -278,6 +393,7 @@ class BoardSubentryFlow(_TriasSubentryFlow):
         self._towards: dict[str, StopInfo] = {}
         self._towards_query = ""
         self._data: dict[str, Any] = {}
+        self._activation_data: dict[str, Any] = {}
         self._title = ""
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
@@ -330,6 +446,7 @@ class BoardSubentryFlow(_TriasSubentryFlow):
                 vol.Optional(CONF_TOWARDS_QUERY): _TEXT,
                 vol.Optional(CONF_LINES): _TEXT,
                 vol.Optional(CONF_DIRECTION_REF): _TEXT,
+                vol.Required(CONF_ACTIVATION): self._activation_selector(),
                 vol.Required(CONF_COUNT): _number(1, 20),
                 vol.Required(CONF_MIN_MINUTES): _number(0, 60, "min"),
                 vol.Required(CONF_DELAY_THRESHOLD): _number(1, 60, "min"),
@@ -340,43 +457,47 @@ class BoardSubentryFlow(_TriasSubentryFlow):
     async def async_step_filters(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Name, direction and display options."""
+        """Name, direction, activation and display options."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            self._title = user_input[CONF_NAME].strip() or self._data[CONF_STOP_NAME]
-            lines = [x.strip() for x in user_input.get(CONF_LINES, "").split(",") if x.strip()]
-            previous_query = self._data.get(CONF_TOWARDS_QUERY, "")
-            query = user_input.get(CONF_TOWARDS_QUERY, "").strip()
-            self._data.update(
-                {
-                    CONF_LINES: lines,
-                    CONF_DIRECTION_REF: user_input.get(CONF_DIRECTION_REF, "").strip() or None,
-                    CONF_COUNT: int(user_input[CONF_COUNT]),
-                    CONF_MIN_MINUTES: int(user_input[CONF_MIN_MINUTES]),
-                    CONF_DELAY_THRESHOLD: int(user_input[CONF_DELAY_THRESHOLD]),
-                    CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
-                }
-            )
-            if not query:
+            activation = self._check_activation(user_input, errors)
+            if not errors:
+                self._title = user_input[CONF_NAME].strip() or self._data[CONF_STOP_NAME]
+                lines = [x.strip() for x in user_input.get(CONF_LINES, "").split(",") if x.strip()]
+                previous_query = self._data.get(CONF_TOWARDS_QUERY, "")
+                query = user_input.get(CONF_TOWARDS_QUERY, "").strip()
                 self._data.update(
-                    {CONF_TOWARDS_QUERY: "", CONF_TOWARDS_REF: None, CONF_TOWARDS_NAME: None}
+                    {
+                        CONF_LINES: lines,
+                        CONF_DIRECTION_REF: user_input.get(CONF_DIRECTION_REF, "").strip() or None,
+                        CONF_ACTIVATION: activation,
+                        CONF_COUNT: int(user_input[CONF_COUNT]),
+                        CONF_MIN_MINUTES: int(user_input[CONF_MIN_MINUTES]),
+                        CONF_DELAY_THRESHOLD: int(user_input[CONF_DELAY_THRESHOLD]),
+                        CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                    }
                 )
-                return self._finish()
-            if query == previous_query:
-                return self._finish()
-            stops, error = await self._search(query)
-            if error == "cannot_connect":
-                errors[CONF_TOWARDS_QUERY] = error
-            else:
-                self._towards = {s.ref: s for s in stops}
-                self._towards_query = query
-                return await self.async_step_select_towards()
+                if not query:
+                    self._data.update(
+                        {CONF_TOWARDS_QUERY: "", CONF_TOWARDS_REF: None, CONF_TOWARDS_NAME: None}
+                    )
+                    return await self._async_step_activation()
+                if query == previous_query:
+                    return await self._async_step_activation()
+                stops, error = await self._search(query)
+                if error == "cannot_connect":
+                    errors[CONF_TOWARDS_QUERY] = error
+                else:
+                    self._towards = {s.ref: s for s in stops}
+                    self._towards_query = query
+                    return await self.async_step_select_towards()
 
         suggested = {
             CONF_NAME: self._title,
             CONF_TOWARDS_QUERY: self._data.get(CONF_TOWARDS_QUERY) or "",
             CONF_LINES: ", ".join(self._data.get(CONF_LINES) or []),
             CONF_DIRECTION_REF: self._data.get(CONF_DIRECTION_REF) or "",
+            CONF_ACTIVATION: self._suggested_activation(),
             CONF_COUNT: self._data.get(CONF_COUNT, DEFAULT_COUNT),
             CONF_MIN_MINUTES: self._data.get(CONF_MIN_MINUTES, 0),
             CONF_DELAY_THRESHOLD: self._data.get(CONF_DELAY_THRESHOLD, DEFAULT_DELAY_THRESHOLD),
@@ -405,7 +526,7 @@ class BoardSubentryFlow(_TriasSubentryFlow):
                 stop = self._towards[choice]
                 self._data[CONF_TOWARDS_REF] = stop.ref
                 self._data[CONF_TOWARDS_NAME] = stop.name or stop.ref
-            return self._finish()
+            return await self._async_step_activation()
         name_option = SelectOptionDict(value=NAME_MATCH, label=f"„{self._towards_query}“ (*)")
         return self.async_show_form(
             step_id="select_towards",
@@ -419,15 +540,18 @@ class BoardSubentryFlow(_TriasSubentryFlow):
             description_placeholders={"query": self._towards_query},
         )
 
-    def _finish(self) -> SubentryFlowResult:
+    def _save(self) -> SubentryFlowResult:
+        # details of restrictions no longer selected are dropped
+        data = {k: v for k, v in self._data.items() if k not in _ACTIVATION_DETAILS}
+        data.update(self._activation_data)
         if self.source == SOURCE_RECONFIGURE:
             return self.async_update_and_abort(
                 self._get_entry(),
                 self._get_reconfigure_subentry(),
                 title=self._title,
-                data=self._data,
+                data=data,
             )
-        return self.async_create_entry(title=self._title, data=self._data)
+        return self.async_create_entry(title=self._title, data=data)
 
 
 # --------------------------------------------------------------------------- commute
@@ -435,6 +559,8 @@ class BoardSubentryFlow(_TriasSubentryFlow):
 
 class CommuteSubentryFlow(_TriasSubentryFlow):
     """Add or reconfigure a commute (several home stations -> one destination)."""
+
+    _default_activation = ACTIVATION_SCHEDULE
 
     def __init__(self) -> None:
         """Initialize."""
@@ -563,16 +689,11 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
         """Name, activation, polling and display options."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            activation = [m for m in ACTIVATIONS if m in user_input.get(CONF_ACTIVATION, [])]
-            if not activation:
-                errors[CONF_ACTIVATION] = "no_activation"
-            elif ACTIVATION_ALWAYS in activation and len(activation) > 1:
-                errors[CONF_ACTIVATION] = "always_exclusive"
-            elif int(user_input[CONF_SENSOR_COUNT]) > int(user_input[CONF_COUNT]):
+            activation = self._check_activation(user_input, errors)
+            if not errors and int(user_input[CONF_SENSOR_COUNT]) > int(user_input[CONF_COUNT]):
                 errors[CONF_SENSOR_COUNT] = "sensor_count_too_high"
-            else:
+            if not errors:
                 self._title = user_input[CONF_NAME].strip() or self._title
-                self._activation_data = {}
                 self._data.update(
                     {
                         CONF_ACTIVATION: activation,
@@ -582,23 +703,12 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
                         CONF_DELAY_THRESHOLD: int(user_input[CONF_DELAY_THRESHOLD]),
                     }
                 )
-                if ACTIVATION_SCHEDULE in activation:
-                    return await self.async_step_schedule()
-                if ACTIVATION_ENTITY in activation:
-                    return await self.async_step_trigger()
-                return self._finish()
+                return await self._async_step_activation()
 
         schema = vol.Schema(
             {
                 vol.Required(CONF_NAME): _TEXT,
-                vol.Required(CONF_ACTIVATION): SelectSelector(
-                    SelectSelectorConfig(
-                        options=ACTIVATIONS,
-                        multiple=True,
-                        mode=SelectSelectorMode.LIST,
-                        translation_key="activation",
-                    )
-                ),
+                vol.Required(CONF_ACTIVATION): self._activation_selector(),
                 vol.Required(CONF_SCAN_INTERVAL): _number(1, 30, "min"),
                 vol.Required(CONF_COUNT): _number(1, 10),
                 vol.Required(CONF_SENSOR_COUNT): _number(1, 10),
@@ -607,7 +717,7 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
         )
         suggested = {
             CONF_NAME: self._title,
-            CONF_ACTIVATION: activation_of(self._data),
+            CONF_ACTIVATION: self._suggested_activation(),
             CONF_SCAN_INTERVAL: self._data.get(CONF_SCAN_INTERVAL, DEFAULT_COMMUTE_SCAN_INTERVAL),
             CONF_COUNT: self._data.get(CONF_COUNT, DEFAULT_COUNT),
             CONF_SENSOR_COUNT: self._data.get(CONF_SENSOR_COUNT, DEFAULT_SENSOR_COUNT),
@@ -623,77 +733,7 @@ class CommuteSubentryFlow(_TriasSubentryFlow):
             errors=errors,
         )
 
-    async def async_step_schedule(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        """Active on fixed weekdays inside a time window."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            if not user_input.get(CONF_WEEKDAYS):
-                errors[CONF_WEEKDAYS] = "no_weekdays"
-            elif user_input[CONF_START_TIME] == user_input[CONF_END_TIME]:
-                errors[CONF_END_TIME] = "empty_window"
-            else:
-                self._activation_data.update(
-                    {
-                        CONF_WEEKDAYS: [d for d in WEEKDAYS if d in user_input[CONF_WEEKDAYS]],
-                        CONF_START_TIME: user_input[CONF_START_TIME],
-                        CONF_END_TIME: user_input[CONF_END_TIME],
-                    }
-                )
-                if ACTIVATION_ENTITY in self._data[CONF_ACTIVATION]:
-                    return await self.async_step_trigger()
-                return self._finish()
-
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_WEEKDAYS): SelectSelector(
-                    SelectSelectorConfig(
-                        options=WEEKDAYS,
-                        multiple=True,
-                        mode=SelectSelectorMode.LIST,
-                        translation_key="weekdays",
-                    )
-                ),
-                vol.Required(CONF_START_TIME): TimeSelector(),
-                vol.Required(CONF_END_TIME): TimeSelector(),
-            }
-        )
-        suggested = {
-            CONF_WEEKDAYS: self._data.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS),
-            CONF_START_TIME: self._data.get(CONF_START_TIME, DEFAULT_START_TIME),
-            CONF_END_TIME: self._data.get(CONF_END_TIME, DEFAULT_END_TIME),
-        }
-        return self.async_show_form(
-            step_id="schedule",
-            data_schema=self.add_suggested_values_to_schema(schema, user_input or suggested),
-            errors=errors,
-        )
-
-    async def async_step_trigger(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        """Active while an entity is on."""
-        if user_input is not None:
-            self._activation_data[CONF_TRIGGER_ENTITY] = user_input[CONF_TRIGGER_ENTITY]
-            return self._finish()
-
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_TRIGGER_ENTITY): EntitySelector(
-                    EntitySelectorConfig(domain=TRIGGER_DOMAINS)
-                ),
-            }
-        )
-        suggested: dict[str, Any] = {}
-        if trigger := self._data.get(CONF_TRIGGER_ENTITY):
-            suggested[CONF_TRIGGER_ENTITY] = trigger
-        return self.async_show_form(
-            step_id="trigger",
-            data_schema=self.add_suggested_values_to_schema(schema, user_input or suggested),
-        )
-
-    def _finish(self) -> SubentryFlowResult:
+    def _save(self) -> SubentryFlowResult:
         data = {
             CONF_STATIONS: self._stations,
             CONF_DESTINATION: self._destination,

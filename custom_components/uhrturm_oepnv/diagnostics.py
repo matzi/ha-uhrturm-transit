@@ -53,6 +53,7 @@ def _coordinator_diag(coordinator: BoardCoordinator | CommuteCoordinator) -> dic
     if isinstance(coordinator, BoardCoordinator) and data is not None:
         diag["result"] = {
             "fetched_at": data.fetched_at.isoformat(),
+            "active": data.active,
             "messages": data.messages,
             "departures": [d.as_dict() for d in data.departures],
         }

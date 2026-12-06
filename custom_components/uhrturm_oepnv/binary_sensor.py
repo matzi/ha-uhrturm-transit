@@ -53,8 +53,11 @@ class BoardDisruptionSensor(BoardEntity, BinarySensorEntity):
         ]
 
     @property
-    def is_on(self) -> bool:
-        """Problem detected."""
+    def is_on(self) -> bool | None:
+        """Problem detected; unknown while the board is not active."""
+        data = self.coordinator.data
+        if data is not None and not data.active:
+            return None
         return bool(self._affected())
 
     @property

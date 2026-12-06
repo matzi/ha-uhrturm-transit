@@ -63,7 +63,7 @@ from .const import (
     FETCH_MIN,
     IDLE_BOARD_INTERVAL,
     IDLE_BOARD_THRESHOLD,
-    INACTIVE_COMMUTE_INTERVAL,
+    INACTIVE_INTERVAL,
     WEEKDAYS,
 )
 
@@ -88,6 +88,7 @@ class BoardData:
     departures: list[Departure]
     fetched_at: datetime
     messages: list[str] = field(default_factory=list)
+    active: bool = True
 
 
 @dataclass
@@ -110,8 +111,32 @@ def _wrap_errors(err: TriasError) -> Exception:
     )
 
 
-class BoardCoordinator(DataUpdateCoordinator[BoardData]):
-    """Fetch departures for one departure board subentry."""
+def activation_of(data: Mapping[str, Any], default: str) -> list[str]:
+    """Activation of a subentry, as a list in canonical order.
+
+    `default` applies to subentries saved before the option existed: boards were
+    always polled, commutes only inside their time window.
+    """
+    value = data.get(CONF_ACTIVATION)
+    if value is None:
+        return [default]
+    if isinstance(value, str):
+        value = [value]  # saved when only one mode could be chosen
+    modes = [m for m in ACTIVATIONS if m in value]
+    if not modes or ACTIVATION_ALWAYS in modes:
+        return [ACTIVATION_ALWAYS]
+    return modes
+
+
+def _parse_time(value: str, default: str) -> time:
+    try:
+        return time.fromisoformat(value)
+    except (TypeError, ValueError):
+        return time.fromisoformat(default)
+
+
+class _TriasCoordinator[T](DataUpdateCoordinator[T]):
+    """Common base: polls only while the subentry's activation conditions are met."""
 
     config_entry: TriasConfigEntry
 
@@ -121,19 +146,102 @@ class BoardCoordinator(DataUpdateCoordinator[BoardData]):
         entry: TriasConfigEntry,
         subentry: ConfigSubentry,
         client: TriasClient,
+        *,
+        name: str,
+        base_interval: timedelta,
+        default_activation: str,
     ) -> None:
         """Initialize."""
         self.subentry = subentry
         self.client = client
-        self._base_interval = timedelta(
-            seconds=int(subentry.data.get(CONF_SCAN_INTERVAL, DEFAULT_BOARD_SCAN_INTERVAL))
+        self._base_interval = base_interval
+        data = subentry.data
+        self.activation = set(activation_of(data, default_activation))
+        self.trigger_entity: str | None = data.get(CONF_TRIGGER_ENTITY)
+        self.weekdays = {WEEKDAYS.index(d) for d in data.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS)}
+        self.start = _parse_time(data.get(CONF_START_TIME), DEFAULT_START_TIME)
+        self.end = _parse_time(data.get(CONF_END_TIME), DEFAULT_END_TIME)
+        super().__init__(
+            hass, _LOGGER, config_entry=entry, name=name, update_interval=base_interval
         )
+
+    async def _async_setup(self) -> None:
+        """Refresh as soon as the trigger entity switches on or off."""
+        if ACTIVATION_ENTITY not in self.activation or not self.trigger_entity:
+            return
+
+        @callback
+        def _on_change(event: Event[EventStateChangedData]) -> None:
+            old, new = event.data["old_state"], event.data["new_state"]
+            if (old is not None and old.state == STATE_ON) != (
+                new is not None and new.state == STATE_ON
+            ):
+                self.config_entry.async_create_task(self.hass, self.async_request_refresh())
+
+        self.config_entry.async_on_unload(
+            async_track_state_change_event(self.hass, [self.trigger_entity], _on_change)
+        )
+
+    def is_active(self, now: datetime) -> bool:
+        """Should data be requested right now? All restrictions must be met."""
+        schedule_ok = ACTIVATION_SCHEDULE not in self.activation or self._in_window(now)
+        entity_ok = ACTIVATION_ENTITY not in self.activation or self._entity_on()
+        return schedule_ok and entity_ok
+
+    def _entity_on(self) -> bool:
+        state = self.hass.states.get(self.trigger_entity) if self.trigger_entity else None
+        return state is not None and state.state == STATE_ON
+
+    def _in_window(self, now: datetime) -> bool:
+        """Is `now` inside the configured time window?"""
+        t = now.time().replace(tzinfo=None)
+        if self.start <= self.end:
+            return now.weekday() in self.weekdays and self.start <= t <= self.end
+        # window over midnight: the weekday refers to the start day
+        if t >= self.start:
+            return now.weekday() in self.weekdays
+        if t <= self.end:
+            return (now.weekday() - 1) % 7 in self.weekdays
+        return False
+
+    def _until_active(self, now: datetime) -> timedelta:
+        if ACTIVATION_SCHEDULE not in self.activation or self._in_window(now):
+            return INACTIVE_INTERVAL  # waiting for the entity: the listener refreshes
+        start_today = now.replace(
+            hour=self.start.hour, minute=self.start.minute, second=0, microsecond=0
+        )
+        if now.weekday() in self.weekdays and now < start_today:
+            return start_today - now
+        return INACTIVE_INTERVAL
+
+    def _set_inactive_interval(self, now: datetime) -> None:
+        """No API call while inactive: just check again at the window start or later."""
+        self.update_interval = max(
+            min(self._until_active(now), INACTIVE_INTERVAL), timedelta(seconds=10)
+        )
+
+
+class BoardCoordinator(_TriasCoordinator[BoardData]):
+    """Fetch departures for one departure board subentry."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: TriasConfigEntry,
+        subentry: ConfigSubentry,
+        client: TriasClient,
+    ) -> None:
+        """Initialize."""
         super().__init__(
             hass,
-            _LOGGER,
-            config_entry=entry,
+            entry,
+            subentry,
+            client,
             name=f"TRIAS departures {subentry.title}",
-            update_interval=self._base_interval,
+            base_interval=timedelta(
+                seconds=int(subentry.data.get(CONF_SCAN_INTERVAL, DEFAULT_BOARD_SCAN_INTERVAL))
+            ),
+            default_activation=ACTIVATION_ALWAYS,
         )
 
     @property
@@ -149,6 +257,10 @@ class BoardCoordinator(DataUpdateCoordinator[BoardData]):
     async def _async_update_data(self) -> BoardData:
         data = self.subentry.data
         now = dt_util.now()
+        if not self.is_active(now):
+            self._set_inactive_interval(now)
+            return BoardData(departures=[], fetched_at=now, active=False)
+
         towards_ref = data.get(CONF_TOWARDS_REF)
         towards_name = data.get(CONF_TOWARDS_NAME)
         lines = data.get(CONF_LINES) or []
@@ -194,30 +306,8 @@ class BoardCoordinator(DataUpdateCoordinator[BoardData]):
         return BoardData(departures=deps, fetched_at=now, messages=messages)
 
 
-def activation_of(data: Mapping[str, Any]) -> list[str]:
-    """Activation of a commute subentry, as a list in canonical order."""
-    value = data.get(CONF_ACTIVATION)
-    if value is None:
-        return [ACTIVATION_SCHEDULE]  # saved before the option existed
-    if isinstance(value, str):
-        value = [value]  # saved when only one mode could be chosen
-    modes = [m for m in ACTIVATIONS if m in value]
-    if not modes or ACTIVATION_ALWAYS in modes:
-        return [ACTIVATION_ALWAYS]
-    return modes
-
-
-def _parse_time(value: str, default: str) -> time:
-    try:
-        return time.fromisoformat(value)
-    except (TypeError, ValueError):
-        return time.fromisoformat(default)
-
-
-class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
+class CommuteCoordinator(_TriasCoordinator[CommuteData]):
     """Plan home -> work connections for one commute subentry."""
-
-    config_entry: TriasConfigEntry
 
     def __init__(
         self,
@@ -227,8 +317,6 @@ class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
         client: TriasClient,
     ) -> None:
         """Initialize."""
-        self.subentry = subentry
-        self.client = client
         data = subentry.data
         self.stations = [
             Place(ref=s[CONF_REF], name=s["name"], walk_min=int(s.get(CONF_WALK_MIN, 0)))
@@ -238,80 +326,25 @@ class CommuteCoordinator(DataUpdateCoordinator[CommuteData]):
         self.destination = Place(
             ref=dest[CONF_REF], name=dest["name"], walk_min=int(dest.get(CONF_WALK_MIN, 0))
         )
-        self.activation = set(activation_of(data))
-        self.trigger_entity: str | None = data.get(CONF_TRIGGER_ENTITY)
-        self.weekdays = {WEEKDAYS.index(d) for d in data.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS)}
-        self.start = _parse_time(data.get(CONF_START_TIME), DEFAULT_START_TIME)
-        self.end = _parse_time(data.get(CONF_END_TIME), DEFAULT_END_TIME)
         self.count = int(data.get(CONF_COUNT, DEFAULT_COUNT))
         # connections that get their own set of sensors (at most the loaded ones)
         self.sensor_count = min(int(data.get(CONF_SENSOR_COUNT, DEFAULT_SENSOR_COUNT)), self.count)
-        self._base_interval = timedelta(
-            minutes=int(data.get(CONF_SCAN_INTERVAL, DEFAULT_COMMUTE_SCAN_INTERVAL))
-        )
         super().__init__(
             hass,
-            _LOGGER,
-            config_entry=entry,
+            entry,
+            subentry,
+            client,
             name=f"TRIAS commute {subentry.title}",
-            update_interval=self._base_interval,
+            base_interval=timedelta(
+                minutes=int(data.get(CONF_SCAN_INTERVAL, DEFAULT_COMMUTE_SCAN_INTERVAL))
+            ),
+            default_activation=ACTIVATION_SCHEDULE,
         )
-
-    async def _async_setup(self) -> None:
-        """Refresh as soon as the trigger entity switches on or off."""
-        if ACTIVATION_ENTITY not in self.activation or not self.trigger_entity:
-            return
-
-        @callback
-        def _on_change(event: Event[EventStateChangedData]) -> None:
-            old, new = event.data["old_state"], event.data["new_state"]
-            if (old is not None and old.state == STATE_ON) != (
-                new is not None and new.state == STATE_ON
-            ):
-                self.config_entry.async_create_task(self.hass, self.async_request_refresh())
-
-        self.config_entry.async_on_unload(
-            async_track_state_change_event(self.hass, [self.trigger_entity], _on_change)
-        )
-
-    def is_active(self, now: datetime) -> bool:
-        """Should connections be requested right now? All restrictions must be met."""
-        schedule_ok = ACTIVATION_SCHEDULE not in self.activation or self._in_window(now)
-        entity_ok = ACTIVATION_ENTITY not in self.activation or self._entity_on()
-        return schedule_ok and entity_ok
-
-    def _entity_on(self) -> bool:
-        state = self.hass.states.get(self.trigger_entity) if self.trigger_entity else None
-        return state is not None and state.state == STATE_ON
-
-    def _in_window(self, now: datetime) -> bool:
-        """Is `now` inside the configured time window?"""
-        t = now.time().replace(tzinfo=None)
-        if self.start <= self.end:
-            return now.weekday() in self.weekdays and self.start <= t <= self.end
-        # window over midnight: the weekday refers to the start day
-        if t >= self.start:
-            return now.weekday() in self.weekdays
-        if t <= self.end:
-            return (now.weekday() - 1) % 7 in self.weekdays
-        return False
-
-    def _until_active(self, now: datetime) -> timedelta:
-        if ACTIVATION_SCHEDULE not in self.activation or self._in_window(now):
-            return INACTIVE_COMMUTE_INTERVAL  # waiting for the entity: the listener refreshes
-        start_today = now.replace(
-            hour=self.start.hour, minute=self.start.minute, second=0, microsecond=0
-        )
-        if now.weekday() in self.weekdays and now < start_today:
-            return start_today - now
-        return INACTIVE_COMMUTE_INTERVAL
 
     async def _async_update_data(self) -> CommuteData:
         now = dt_util.now()
         if not self.is_active(now):
-            self.update_interval = max(
-                min(self._until_active(now), INACTIVE_COMMUTE_INTERVAL), timedelta(seconds=10)
-            )
+            self._set_inactive_interval(now)
             return CommuteData(active=False, options=[], fetched_at=now)
 
         self.update_interval = self._base_interval

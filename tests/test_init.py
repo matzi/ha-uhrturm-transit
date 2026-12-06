@@ -257,6 +257,78 @@ async def test_commute_always(
     assert leave.attributes["active"] is True
 
 
+def _stop_event_calls(mock_trias) -> int:
+    return sum(b"<StopEventRequest>" in c[2] for c in mock_trias.mock_calls)
+
+
+async def test_board_entity_trigger(
+    hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
+) -> None:
+    """A board with an entity trigger only polls while the entity is on."""
+    freezer.move_to(NOW)
+    sub = next(s for s in config_entry.subentries.values() if s.subentry_type == "departure_board")
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        sub,
+        data={**sub.data, "activation": ["entity"], "trigger_entity": "binary_sensor.home"},
+    )
+    hass.states.async_set("binary_sensor.home", STATE_OFF)
+    await setup_entry(hass, config_entry)
+    dep_id = _entity_id(hass, config_entry, "departure_board", "departure_1")
+    disruption_id = _entity_id(hass, config_entry, "departure_board", "disruption")
+
+    assert _stop_event_calls(mock_trias) == 0
+    assert hass.states.get(dep_id).state == STATE_UNKNOWN
+    assert hass.states.get(dep_id).attributes["active"] is False
+    assert hass.states.get(dep_id).attributes["departures"] == []
+    assert hass.states.get(disruption_id).state == STATE_UNKNOWN
+
+    # no polling while off
+    freezer.tick(timedelta(minutes=6))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _stop_event_calls(mock_trias) == 0
+
+    hass.states.async_set("binary_sensor.home", STATE_ON)
+    await hass.async_block_till_done()
+    assert _stop_event_calls(mock_trias) == 1
+    dep = hass.states.get(dep_id)
+    assert dep.attributes["active"] is True
+    assert dep.attributes["line"] == "58"
+    assert hass.states.get(disruption_id).state == STATE_ON
+
+
+async def test_board_schedule(
+    hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
+) -> None:
+    """A board with a schedule does not poll outside its time window."""
+    freezer.move_to("2026-11-15T12:00:00+01:00")  # Sunday
+    sub = next(s for s in config_entry.subentries.values() if s.subentry_type == "departure_board")
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        sub,
+        data={
+            **sub.data,
+            "activation": ["schedule"],
+            "weekdays": ["mon", "tue", "wed", "thu", "fri"],
+            "start_time": "06:00:00",
+            "end_time": "09:00:00",
+        },
+    )
+    await setup_entry(hass, config_entry)
+    assert _stop_event_calls(mock_trias) == 0
+    dep_id = _entity_id(hass, config_entry, "departure_board", "departure_1")
+    assert hass.states.get(dep_id).attributes["active"] is False
+
+    freezer.move_to(NOW)  # Monday 06:30
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _stop_event_calls(mock_trias) == 1
+    assert hass.states.get(dep_id).state == "2026-11-16T05:33:00+00:00"
+
+
 @pytest.mark.parametrize(
     ("stored", "expected"),
     [
@@ -269,7 +341,11 @@ async def test_commute_always(
 )
 def test_activation_of(stored, expected) -> None:
     """Stored activations of all versions are normalized."""
-    assert activation_of(stored) == expected
+    assert activation_of(stored, "schedule") == expected
+    if stored:
+        assert activation_of(stored, "always") == expected
+    else:
+        assert activation_of(stored, "always") == ["always"]
 
 
 async def test_past_departures_drop_without_poll(

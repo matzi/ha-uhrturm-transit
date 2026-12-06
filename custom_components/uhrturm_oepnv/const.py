@@ -62,7 +62,7 @@ DEFAULT_WEEKDAYS: Final = ["mon", "tue", "wed", "thu", "fri"]
 # polling
 IDLE_BOARD_INTERVAL: Final = timedelta(minutes=5)  # next departure far away
 IDLE_BOARD_THRESHOLD: Final = timedelta(minutes=30)
-INACTIVE_COMMUTE_INTERVAL: Final = timedelta(minutes=5)  # inactive: no API call
+INACTIVE_INTERVAL: Final = timedelta(minutes=5)  # inactive: no API call
 STATE_TICK: Final = timedelta(seconds=30)  # drop past departures between polls
 
 # fetch more than shown, because filtering happens client-side
