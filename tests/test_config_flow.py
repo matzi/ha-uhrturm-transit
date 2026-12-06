@@ -24,6 +24,7 @@ from custom_components.uhrturm_oepnv.const import (
     CONF_REF,
     CONF_REQUESTOR_REF,
     CONF_SCAN_INTERVAL,
+    CONF_SENSOR_COUNT,
     CONF_START_TIME,
     CONF_STATIONS,
     CONF_STOP_REF,
@@ -283,18 +284,27 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
         CONF_END_TIME: "08:30:00",
         CONF_SCAN_INTERVAL: 2,
         CONF_COUNT: 3,
+        CONF_SENSOR_COUNT: 4,
         CONF_DELAY_THRESHOLD: 4,
     }
+    # the sensor-count field exists only in the commute settings
+    assert CONF_SENSOR_COUNT in result["data_schema"].schema
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
     assert result["errors"] == {CONF_WEEKDAYS: "no_weekdays"}
 
     settings[CONF_WEEKDAYS] = ["fri", "mon"]
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
+    assert result["errors"] == {CONF_SENSOR_COUNT: "sensor_count_too_high"}
+
+    settings[CONF_SENSOR_COUNT] = 2
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
     sub = next(s for s in config_entry.subentries.values() if s.title == "Arbeit")
     assert sub.data[CONF_WEEKDAYS] == ["mon", "fri"]
+    assert sub.data[CONF_COUNT] == 3
+    assert sub.data[CONF_SENSOR_COUNT] == 2
     assert sub.data[CONF_STATIONS] == [
         {CONF_REF: "at:46:5001", "name": "Krenngasse", CONF_WALK_MIN: 4}
     ]
@@ -348,6 +358,7 @@ async def test_commute_subentry_addresses(hass: HomeAssistant, config_entry, moc
             CONF_END_TIME: "09:00:00",
             CONF_SCAN_INTERVAL: 2,
             CONF_COUNT: 3,
+            CONF_SENSOR_COUNT: 1,
             CONF_DELAY_THRESHOLD: 5,
         },
     )

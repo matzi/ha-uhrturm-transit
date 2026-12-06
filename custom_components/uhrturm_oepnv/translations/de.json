@@ -160,11 +160,14 @@
             "end_time": "Aktiv bis",
             "scan_interval": "Aktualisierungsintervall",
             "count": "Anzahl Verbindungen",
+            "sensor_count": "Verbindungen mit eigenen Sensoren",
             "delay_threshold": "Schwelle für Störung"
           },
           "data_description": {
             "start_time": "Verbindungen werden nur in diesem Zeitfenster abgefragt, außerhalb sind die Sensoren unbekannt.",
             "scan_interval": "Abfrageintervall in Minuten innerhalb des Zeitfensters.",
+            "count": "Wie viele der nächsten Verbindungen abgefragt werden. Sie stehen als Liste im Attribut `connections` des Sensors „Losgehen um“ (für Templates und Automationen); eigene Sensoren entstehen dadurch allein nicht.",
+            "sensor_count": "Wie viele dieser Verbindungen eigene Sensoren bekommen: Losgehen um, Station, Einstiegshaltestelle, Route, Abfahrt, Ankunft und Verspätung. Jede Verbindung kann eine andere Station und Route haben, deshalb bekommt jede den kompletten Satz aus 7 Sensoren.\n\nBeispiel mit 2: Die nächste Verbindung zeigen die Sensoren ohne Nummer („Losgehen um“, „Route“, …), die übernächste „Losgehen um (Verbindung 2)“, „Route (Verbindung 2)“, …\n\nHöchstens so viele wie „Anzahl Verbindungen“. Ausgefallene Verbindungen werden übersprungen.",
             "delay_threshold": "Ab dieser Verspätung schaltet der Störungs-Sensor ein."
           }
         }
@@ -173,7 +176,8 @@
         "cannot_connect": "Verbindung zur Schnittstelle fehlgeschlagen.",
         "no_stops_found": "Keine Haltestellen oder Adressen gefunden.",
         "no_weekdays": "Mindestens einen Wochentag auswählen.",
-        "empty_window": "Start- und Endzeit müssen sich unterscheiden."
+        "empty_window": "Start- und Endzeit müssen sich unterscheiden.",
+        "sensor_count_too_high": "Darf nicht größer als die Anzahl Verbindungen sein."
       },
       "abort": {
         "entry_not_loaded": "Die TRIAS-Schnittstelle ist nicht geladen. Behebe das zuerst.",
@@ -224,6 +228,27 @@
       },
       "delay": {
         "name": "Verspätung"
+      },
+      "leave_at_n": {
+        "name": "Losgehen um (Verbindung {index})"
+      },
+      "station_n": {
+        "name": "Station (Verbindung {index})"
+      },
+      "board_stop_n": {
+        "name": "Einstiegshaltestelle (Verbindung {index})"
+      },
+      "route_n": {
+        "name": "Route (Verbindung {index})"
+      },
+      "departure_n": {
+        "name": "Abfahrt (Verbindung {index})"
+      },
+      "arrival_n": {
+        "name": "Ankunft (Verbindung {index})"
+      },
+      "delay_n": {
+        "name": "Verspätung (Verbindung {index})"
       }
     }
   },

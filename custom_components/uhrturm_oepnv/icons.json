@@ -29,6 +29,27 @@
       },
       "delay": {
         "default": "mdi:timer-alert-outline"
+      },
+      "leave_at_n": {
+        "default": "mdi:walk"
+      },
+      "station_n": {
+        "default": "mdi:bus-stop"
+      },
+      "board_stop_n": {
+        "default": "mdi:map-marker-down"
+      },
+      "route_n": {
+        "default": "mdi:transit-connection-variant"
+      },
+      "departure_n": {
+        "default": "mdi:bus"
+      },
+      "arrival_n": {
+        "default": "mdi:flag-checkered"
+      },
+      "delay_n": {
+        "default": "mdi:timer-alert-outline"
       }
     }
   },

@@ -74,17 +74,43 @@ class BoardEntity(TriasEntity[BoardCoordinator]):
         return running[index] if len(running) > index else None
 
 
-class CommuteEntity(TriasEntity[CommuteCoordinator]):
-    """Entity of a commute."""
+def commute_key(key: str, index: int) -> str:
+    """Unique-id suffix of a commute entity for the connection at 0-based `index`.
 
-    def connections(self) -> list[CommuteOption]:
-        """Connections you can still catch."""
+    The first connection keeps the plain key (``leave_at``) so existing entity
+    ids stay; further connections get a number (``leave_at_2``).
+    """
+    return key if index == 0 else f"{key}_{index + 1}"
+
+
+class CommuteEntity(TriasEntity[CommuteCoordinator]):
+    """Entity of a commute, bound to the n-th catchable connection."""
+
+    def __init__(self, coordinator: CommuteCoordinator, key: str, index: int = 0) -> None:
+        """Initialize."""
+        super().__init__(coordinator, commute_key(key, index))
+        self._index = index
+        if index:
+            self._attr_translation_key = f"{key}_n"
+            self._attr_translation_placeholders = {"index": str(index + 1)}
+
+    def _catchable(self) -> list[CommuteOption]:
+        """All planned connections you can still catch."""
         data = self.coordinator.data
         if data is None or not data.active:
             return []
         limit = dt_util.now().replace(second=0, microsecond=0)
-        return [o for o in data.options if o.leave >= limit][: self.coordinator.count]
+        return [o for o in data.options if o.leave >= limit]
 
-    def best(self) -> CommuteOption | None:
-        """Best (next) connection that is not cancelled."""
-        return next((o for o in self.connections() if not o.trip.cancelled), None)
+    def connections(self) -> list[CommuteOption]:
+        """Catchable connections, limited to the configured count."""
+        return self._catchable()[: self.coordinator.count]
+
+    def option(self) -> CommuteOption | None:
+        """The connection of this entity: the n-th catchable one that is not cancelled.
+
+        Not limited to the configured count, so a cancellation does not leave
+        the last connection's sensors empty while more connections were found.
+        """
+        running = [o for o in self._catchable() if not o.trip.cancelled]
+        return running[self._index] if len(running) > self._index else None

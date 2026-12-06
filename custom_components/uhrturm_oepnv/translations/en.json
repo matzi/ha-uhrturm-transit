@@ -160,11 +160,14 @@
             "end_time": "Active until",
             "scan_interval": "Update interval",
             "count": "Number of connections",
+            "sensor_count": "Connections with own sensors",
             "delay_threshold": "Disruption threshold"
           },
           "data_description": {
             "start_time": "Connections are only queried inside this time window, outside the sensors are unknown.",
             "scan_interval": "Polling interval in minutes inside the time window.",
+            "count": "How many upcoming connections are queried. They are listed in the `connections` attribute of the \"Leave at\" sensor (for templates and automations); this alone creates no extra sensors.",
+            "sensor_count": "How many of these connections get their own sensors: leave at, station, boarding stop, route, departure, arrival and delay. Every connection can use a different station and route, so each one gets the full set of 7 sensors.\n\nExample with 2: the next connection is shown by the sensors without a number (\"Leave at\", \"Route\", …), the one after it by \"Leave at (connection 2)\", \"Route (connection 2)\", …\n\nAt most the number of connections. Cancelled connections are skipped.",
             "delay_threshold": "Delay that switches the disruption sensor on."
           }
         }
@@ -173,7 +176,8 @@
         "cannot_connect": "Failed to connect to the endpoint.",
         "no_stops_found": "No stops or addresses found.",
         "no_weekdays": "Select at least one weekday.",
-        "empty_window": "Start and end time must differ."
+        "empty_window": "Start and end time must differ.",
+        "sensor_count_too_high": "Must not be higher than the number of connections."
       },
       "abort": {
         "entry_not_loaded": "The TRIAS endpoint is not loaded. Fix it first.",
@@ -224,6 +228,27 @@
       },
       "delay": {
         "name": "Delay"
+      },
+      "leave_at_n": {
+        "name": "Leave at (connection {index})"
+      },
+      "station_n": {
+        "name": "Station (connection {index})"
+      },
+      "board_stop_n": {
+        "name": "Boarding stop (connection {index})"
+      },
+      "route_n": {
+        "name": "Route (connection {index})"
+      },
+      "departure_n": {
+        "name": "Departure (connection {index})"
+      },
+      "arrival_n": {
+        "name": "Arrival (connection {index})"
+      },
+      "delay_n": {
+        "name": "Delay (connection {index})"
       }
     }
   },

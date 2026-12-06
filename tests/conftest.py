@@ -27,6 +27,7 @@ from custom_components.uhrturm_oepnv.const import (
     CONF_REF,
     CONF_REQUESTOR_REF,
     CONF_SCAN_INTERVAL,
+    CONF_SENSOR_COUNT,
     CONF_START_TIME,
     CONF_STATIONS,
     CONF_STOP_NAME,
@@ -130,6 +131,7 @@ COMMUTE_DATA = {
     CONF_END_TIME: "09:00:00",
     CONF_SCAN_INTERVAL: 2,
     CONF_COUNT: 5,
+    CONF_SENSOR_COUNT: 5,
     CONF_DELAY_THRESHOLD: 5,
 }
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -30,18 +31,21 @@ async def async_setup_entry(
         if coordinator.subentry.subentry_type == SUBENTRY_BOARD:
             assert isinstance(coordinator, BoardCoordinator)
             entities = [DepartureSensor(coordinator, index) for index in range(coordinator.count)]
-            _remove_surplus_departures(ent_reg, entry, subentry_id, coordinator.count)
+            _remove_surplus(ent_reg, entry, [f"{subentry_id}_departure_"], coordinator.count)
         elif coordinator.subentry.subentry_type == SUBENTRY_COMMUTE:
             assert isinstance(coordinator, CommuteCoordinator)
+            # one full set of sensors per connection: station, route and times differ
             entities = [
-                LeaveAtSensor(coordinator, "leave_at"),
-                StationSensor(coordinator, "station"),
-                BoardStopSensor(coordinator, "board_stop"),
-                RouteSensor(coordinator, "route"),
-                CommuteDepartureSensor(coordinator, "departure"),
-                ArrivalSensor(coordinator, "arrival"),
-                CommuteDelaySensor(coordinator, "delay"),
+                cls(coordinator, key, index)
+                for index in range(coordinator.sensor_count)
+                for key, cls in _COMMUTE_SENSORS.items()
             ]
+            _remove_surplus(
+                ent_reg,
+                entry,
+                [f"{subentry_id}_{key}_" for key in _COMMUTE_SENSORS],
+                coordinator.sensor_count,
+            )
         async_add_entities(entities, config_subentry_id=subentry_id)
 
 
@@ -54,17 +58,20 @@ def _departure_key(index: int) -> str:
 
 
 @callback
-def _remove_surplus_departures(
-    ent_reg: er.EntityRegistry, entry: TriasConfigEntry, subentry_id: str, count: int
+def _remove_surplus(
+    ent_reg: er.EntityRegistry, entry: TriasConfigEntry, prefixes: list[str], count: int
 ) -> None:
-    """Drop departure sensors left over from a higher configured count."""
-    prefix = f"{subentry_id}_departure_"
+    """Drop numbered sensors (``<prefix><n>``) left over from a higher configured count."""
     for reg_entry in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
-        if reg_entry.domain != Platform.SENSOR or not reg_entry.unique_id.startswith(prefix):
+        if reg_entry.domain != Platform.SENSOR:
             continue
-        suffix = reg_entry.unique_id.removeprefix(prefix)
-        if suffix.isdigit() and int(suffix) > count:
-            ent_reg.async_remove(reg_entry.entity_id)
+        for prefix in prefixes:
+            if not reg_entry.unique_id.startswith(prefix):
+                continue
+            suffix = reg_entry.unique_id.removeprefix(prefix)
+            if suffix.isdigit() and int(suffix) > count:
+                ent_reg.async_remove(reg_entry.entity_id)
+            break
 
 
 class DepartureSensor(BoardEntity, SensorEntity):
@@ -109,33 +116,36 @@ class DepartureSensor(BoardEntity, SensorEntity):
 
 
 class LeaveAtSensor(CommuteEntity, SensorEntity):
-    """When to leave home."""
+    """When to leave home for the n-th connection."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _unrecorded_attributes = frozenset({"connections"})
 
     @property
     def native_value(self) -> datetime | None:
-        """Leave-home time of the best connection."""
-        best = self.best()
-        return best.leave if best else None
+        """Leave-home time."""
+        opt = self.option()
+        return opt.leave if opt else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Details of the best connection plus alternatives."""
-        best = self.best()
+        """Details of the connection; the first sensor also carries the full list."""
+        opt = self.option()
         data = self.coordinator.data
-        return {
+        attrs: dict[str, Any] = {
+            "index": self._index + 1,
             "active": bool(data and data.active),
-            "station": best.station if best else None,
-            "board_stop": best.board_stop if best else None,
-            "lines": best.lines if best else None,
-            "departure": best.departure.isoformat() if best else None,
-            "arrival": best.arrive.isoformat() if best else None,
-            "changes": best.trip.interchanges if best else None,
-            "delay": best.delay_min if best else None,
-            "connections": [o.as_dict() for o in self.connections()],
+            "station": opt.station if opt else None,
+            "board_stop": opt.board_stop if opt else None,
+            "lines": opt.lines if opt else None,
+            "departure": opt.departure.isoformat() if opt else None,
+            "arrival": opt.arrive.isoformat() if opt else None,
+            "changes": opt.trip.interchanges if opt else None,
+            "delay": opt.delay_min if opt else None,
         }
+        if self._index == 0:
+            attrs["connections"] = [o.as_dict() for o in self.connections()]
+        return attrs
 
 
 class StationSensor(CommuteEntity, SensorEntity):
@@ -143,16 +153,16 @@ class StationSensor(CommuteEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.ENUM
 
-    def __init__(self, coordinator: CommuteCoordinator, key: str) -> None:
+    def __init__(self, coordinator: CommuteCoordinator, key: str, index: int = 0) -> None:
         """Initialize."""
-        super().__init__(coordinator, key)
+        super().__init__(coordinator, key, index)
         self._attr_options = list(dict.fromkeys(s.name for s in coordinator.stations))
 
     @property
     def native_value(self) -> str | None:
         """Station name."""
-        best = self.best()
-        return best.station if best else None
+        opt = self.option()
+        return opt.station if opt else None
 
 
 class BoardStopSensor(CommuteEntity, SensorEntity):
@@ -161,68 +171,68 @@ class BoardStopSensor(CommuteEntity, SensorEntity):
     @property
     def native_value(self) -> str | None:
         """Stop name."""
-        best = self.best()
-        return best.board_stop if best else None
+        opt = self.option()
+        return opt.board_stop if opt else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """What to board there."""
-        best = self.best()
-        first = best.trip.pt_legs[0] if best else None
+        opt = self.option()
+        first = opt.trip.pt_legs[0] if opt else None
         return {
             "line": first.service.line if first and first.service else None,
             "destination": first.service.destination if first and first.service else None,
             "platform": first.board.bay if first and first.board else None,
-            "departure": best.departure.isoformat() if best else None,
+            "departure": opt.departure.isoformat() if opt else None,
         }
 
 
 class RouteSensor(CommuteEntity, SensorEntity):
-    """Lines of the best connection, e.g. ``63 → 1 → 31E``."""
+    """Lines of the connection, e.g. ``63 → 1 → 31E``."""
 
     @property
     def native_value(self) -> str | None:
         """Lines joined with arrows."""
-        best = self.best()
-        return best.route if best else None
+        opt = self.option()
+        return opt.route if opt else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Lines and the vehicle legs with stops and times."""
-        best = self.best()
+        opt = self.option()
         return {
-            "lines": best.lines if best else None,
-            "changes": best.trip.interchanges if best else None,
-            "legs": [leg.as_dict() for leg in best.trip.pt_legs] if best else None,
+            "lines": opt.lines if opt else None,
+            "changes": opt.trip.interchanges if opt else None,
+            "legs": [leg.as_dict() for leg in opt.trip.pt_legs] if opt else None,
         }
 
 
 class CommuteDepartureSensor(CommuteEntity, SensorEntity):
-    """Departure of the first vehicle of the best connection."""
+    """Departure of the first vehicle of the connection."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
     @property
     def native_value(self) -> datetime | None:
         """Departure time."""
-        best = self.best()
-        return best.departure if best else None
+        opt = self.option()
+        return opt.departure if opt else None
 
 
 class ArrivalSensor(CommuteEntity, SensorEntity):
-    """Arrival at work of the best connection."""
+    """Arrival at work of the connection."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
     @property
     def native_value(self) -> datetime | None:
         """Arrival time incl. walk from the work stop."""
-        best = self.best()
-        return best.arrive if best else None
+        opt = self.option()
+        return opt.arrive if opt else None
 
 
 class CommuteDelaySensor(CommuteEntity, SensorEntity):
-    """Delay of the first vehicle of the best connection."""
+    """Delay of the first vehicle of the connection."""
 
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
@@ -230,5 +240,16 @@ class CommuteDelaySensor(CommuteEntity, SensorEntity):
     @property
     def native_value(self) -> int | None:
         """Delay in minutes (None without real-time data)."""
-        best = self.best()
-        return best.delay_min if best else None
+        opt = self.option()
+        return opt.delay_min if opt else None
+
+
+_COMMUTE_SENSORS: dict[str, Callable[[CommuteCoordinator, str, int], SensorEntity]] = {
+    "leave_at": LeaveAtSensor,
+    "station": StationSensor,
+    "board_stop": BoardStopSensor,
+    "route": RouteSensor,
+    "departure": CommuteDepartureSensor,
+    "arrival": ArrivalSensor,
+    "delay": CommuteDelaySensor,
+}
