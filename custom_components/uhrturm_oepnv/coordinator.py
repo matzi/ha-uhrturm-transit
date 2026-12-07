@@ -33,6 +33,7 @@ from .const import (
     ACTIVATION_SCHEDULE,
     ACTIVATIONS,
     CONF_ACTIVATION,
+    CONF_ACTIVATION_LOGIC,
     CONF_COUNT,
     CONF_DESTINATION,
     CONF_DIRECTION_REF,
@@ -64,6 +65,7 @@ from .const import (
     IDLE_BOARD_INTERVAL,
     IDLE_BOARD_THRESHOLD,
     INACTIVE_INTERVAL,
+    LOGIC_OR,
     WEEKDAYS,
 )
 
@@ -158,6 +160,8 @@ class _TriasCoordinator[T](DataUpdateCoordinator[T]):
         data = subentry.data
         self.activation = set(activation_of(data, default_activation))
         self.trigger_entity: str | None = data.get(CONF_TRIGGER_ENTITY)
+        # with both restrictions: entity on inside the window (and), or either one (or)
+        self.any_restriction = data.get(CONF_ACTIVATION_LOGIC) == LOGIC_OR
         self.weekdays = {WEEKDAYS.index(d) for d in data.get(CONF_WEEKDAYS, DEFAULT_WEEKDAYS)}
         self.start = _parse_time(data.get(CONF_START_TIME), DEFAULT_START_TIME)
         self.end = _parse_time(data.get(CONF_END_TIME), DEFAULT_END_TIME)
@@ -183,10 +187,18 @@ class _TriasCoordinator[T](DataUpdateCoordinator[T]):
         )
 
     def is_active(self, now: datetime) -> bool:
-        """Should data be requested right now? All restrictions must be met."""
-        schedule_ok = ACTIVATION_SCHEDULE not in self.activation or self._in_window(now)
-        entity_ok = ACTIVATION_ENTITY not in self.activation or self._entity_on()
-        return schedule_ok and entity_ok
+        """Should data be requested right now?
+
+        With both restrictions, either all of them or (logic "or") one must be met.
+        """
+        if ACTIVATION_ALWAYS in self.activation:
+            return True
+        met = []
+        if ACTIVATION_SCHEDULE in self.activation:
+            met.append(self._in_window(now))
+        if ACTIVATION_ENTITY in self.activation:
+            met.append(self._entity_on())
+        return any(met) if self.any_restriction else all(met)
 
     def _entity_on(self) -> bool:
         state = self.hass.states.get(self.trigger_entity) if self.trigger_entity else None
@@ -207,6 +219,8 @@ class _TriasCoordinator[T](DataUpdateCoordinator[T]):
     def _until_active(self, now: datetime) -> timedelta:
         if ACTIVATION_SCHEDULE not in self.activation or self._in_window(now):
             return INACTIVE_INTERVAL  # waiting for the entity: the listener refreshes
+        # outside the window: with "and" the entity alone is not enough, with "or" the
+        # listener refreshes when it switches on; either way, wake up at the window start
         start_today = now.replace(
             hour=self.start.hour, minute=self.start.minute, second=0, microsecond=0
         )

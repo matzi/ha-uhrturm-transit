@@ -241,6 +241,55 @@ async def test_commute_schedule_and_entity(
     assert hass.states.get(leave_id).state == "2026-11-16T05:35:00+00:00"
 
 
+async def test_commute_schedule_or_entity(
+    hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
+) -> None:
+    """With logic "or" the time window or the entity alone is enough."""
+    freezer.move_to("2026-11-15T12:00:00+01:00")  # Sunday, outside the window
+    sub = next(s for s in config_entry.subentries.values() if s.subentry_type == "commute")
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        sub,
+        data={
+            **sub.data,
+            "activation": ["schedule", "entity"],
+            "trigger_entity": "input_boolean.commute",
+            "activation_logic": "or",
+        },
+    )
+    hass.states.async_set("input_boolean.commute", STATE_OFF)
+    await setup_entry(hass, config_entry)
+    leave_id = _entity_id(hass, config_entry, "commute", "leave_at")
+
+    # neither met
+    assert _trip_calls(mock_trias) == 0
+    assert hass.states.get(leave_id).attributes["active"] is False
+
+    # entity on outside the window
+    hass.states.async_set("input_boolean.commute", STATE_ON)
+    freezer.tick(timedelta(seconds=11))  # past the refresh debounce
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _trip_calls(mock_trias) == 3
+    assert hass.states.get(leave_id).attributes["active"] is True
+
+    # entity off again: inactive
+    hass.states.async_set("input_boolean.commute", STATE_OFF)
+    freezer.tick(timedelta(seconds=11))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _trip_calls(mock_trias) == 3
+    assert hass.states.get(leave_id).state == STATE_UNKNOWN
+
+    # inside the window (Monday 06:30) with the entity off
+    freezer.move_to(NOW)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _trip_calls(mock_trias) == 6
+    assert hass.states.get(leave_id).state == "2026-11-16T05:35:00+00:00"
+
+
 async def test_commute_always(
     hass: HomeAssistant, config_entry, mock_trias, freezer: FrozenDateTimeFactory
 ) -> None:

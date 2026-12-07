@@ -94,9 +94,15 @@ Every board and commute has a *Load departures* / *Load connections* option:
   clears the sensors. Use it for irregular schedules, e.g. an alarm-clock sensor, a
   "working from the office today" toggle, or a presence sensor.
 
-The two restrictions can be ticked together: then data is only loaded while the entity
-is on **and** inside the time window (e.g. "office day" toggle, but only Mon–Fri
-06:00–09:00). The days and times and the entity are asked in the following steps.
+The two restrictions can be ticked together. Next to the entity you then choose how they
+combine:
+
+- **Both** (default): data is only loaded while the entity is on **and** inside the
+  time window (e.g. "office day" toggle, but only Mon–Fri 06:00–09:00).
+- **Either**: data is loaded inside the time window, **or** at any other time while the
+  entity is on (e.g. Mon–Fri 06:00–09:00, plus whenever "going out" is on).
+
+The days and times and the entity are asked in the following steps.
 
 While not active, no requests are sent: the departure / connection sensors are
 `unknown`, have the attribute `active: false`, and the disruption sensor is `unknown`.

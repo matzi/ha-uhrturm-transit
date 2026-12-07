@@ -49,9 +49,11 @@ from .api import (
 from .const import (
     ACTIVATION_ALWAYS,
     ACTIVATION_ENTITY,
+    ACTIVATION_LOGICS,
     ACTIVATION_SCHEDULE,
     ACTIVATIONS,
     CONF_ACTIVATION,
+    CONF_ACTIVATION_LOGIC,
     CONF_COUNT,
     CONF_DELAY_THRESHOLD,
     CONF_DESTINATION,
@@ -82,6 +84,7 @@ from .const import (
     DEFAULT_START_TIME,
     DEFAULT_WEEKDAYS,
     DOMAIN,
+    LOGIC_AND,
     SUBENTRY_BOARD,
     SUBENTRY_COMMUTE,
     TRIGGER_DOMAINS,
@@ -95,7 +98,13 @@ CONF_QUERY = "query"
 NAME_MATCH = "__name__"
 VALIDATION_QUERY = "Bahnhof"
 # stored only for the restrictions that are selected
-_ACTIVATION_DETAILS = (CONF_WEEKDAYS, CONF_START_TIME, CONF_END_TIME, CONF_TRIGGER_ENTITY)
+_ACTIVATION_DETAILS = (
+    CONF_WEEKDAYS,
+    CONF_START_TIME,
+    CONF_END_TIME,
+    CONF_TRIGGER_ENTITY,
+    CONF_ACTIVATION_LOGIC,
+)
 
 
 def _number(minimum: int, maximum: int, unit: str | None = None, step: int = 1) -> NumberSelector:
@@ -357,21 +366,34 @@ class _TriasSubentryFlow(ConfigSubentryFlow):
     async def async_step_trigger(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Active while an entity is on."""
+        """Active while an entity is on; with a schedule too: combined with AND or OR."""
+        with_schedule = ACTIVATION_SCHEDULE in self._data[CONF_ACTIVATION]
         if user_input is not None:
             self._activation_data[CONF_TRIGGER_ENTITY] = user_input[CONF_TRIGGER_ENTITY]
+            if with_schedule:
+                self._activation_data[CONF_ACTIVATION_LOGIC] = user_input.get(
+                    CONF_ACTIVATION_LOGIC, LOGIC_AND
+                )
             return self._save()
 
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_TRIGGER_ENTITY): EntitySelector(
-                    EntitySelectorConfig(domain=TRIGGER_DOMAINS)
-                ),
-            }
-        )
+        fields: dict[Any, Any] = {
+            vol.Required(CONF_TRIGGER_ENTITY): EntitySelector(
+                EntitySelectorConfig(domain=TRIGGER_DOMAINS)
+            ),
+        }
         suggested: dict[str, Any] = {}
         if trigger := self._data.get(CONF_TRIGGER_ENTITY):
             suggested[CONF_TRIGGER_ENTITY] = trigger
+        if with_schedule:
+            fields[vol.Required(CONF_ACTIVATION_LOGIC)] = SelectSelector(
+                SelectSelectorConfig(
+                    options=ACTIVATION_LOGICS,
+                    mode=SelectSelectorMode.LIST,
+                    translation_key="activation_logic",
+                )
+            )
+            suggested[CONF_ACTIVATION_LOGIC] = self._data.get(CONF_ACTIVATION_LOGIC, LOGIC_AND)
+        schema = vol.Schema(fields)
         return self.async_show_form(
             step_id="trigger",
             data_schema=self.add_suggested_values_to_schema(schema, user_input or suggested),

@@ -15,10 +15,13 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.uhrturm_oepnv.const import (
+    LOGIC_AND,
+    LOGIC_OR,
     ACTIVATION_ALWAYS,
     ACTIVATION_ENTITY,
     ACTIVATION_SCHEDULE,
     CONF_ACTIVATION,
+    CONF_ACTIVATION_LOGIC,
     CONF_COUNT,
     CONF_DELAY_THRESHOLD,
     CONF_DESTINATION,
@@ -209,8 +212,11 @@ async def test_board_subentry(hass: HomeAssistant, config_entry, mock_trias) -> 
         {CONF_WEEKDAYS: ["sat", "sun"], CONF_START_TIME: "08:00:00", CONF_END_TIME: "20:00:00"},
     )
     assert result["step_id"] == "trigger"
+    key = next(k for k in result["data_schema"].schema if k == CONF_ACTIVATION_LOGIC)
+    assert key.description == {"suggested_value": LOGIC_AND}
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_TRIGGER_ENTITY: "binary_sensor.someone_home"}
+        result["flow_id"],
+        {CONF_TRIGGER_ENTITY: "binary_sensor.someone_home", CONF_ACTIVATION_LOGIC: LOGIC_AND},
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
@@ -222,6 +228,7 @@ async def test_board_subentry(hass: HomeAssistant, config_entry, mock_trias) -> 
     assert sub.data[CONF_ACTIVATION] == [ACTIVATION_SCHEDULE, ACTIVATION_ENTITY]
     assert sub.data[CONF_WEEKDAYS] == ["sat", "sun"]
     assert sub.data[CONF_TRIGGER_ENTITY] == "binary_sensor.someone_home"
+    assert sub.data[CONF_ACTIVATION_LOGIC] == LOGIC_AND
 
     # back to all the time (same direction, so no direction step): details are dropped
     result = await config_entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
@@ -389,6 +396,7 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     settings[CONF_ACTIVATION] = [ACTIVATION_ENTITY]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], settings)
     assert result["step_id"] == "trigger"
+    assert CONF_ACTIVATION_LOGIC not in result["data_schema"].schema  # entity only
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {CONF_TRIGGER_ENTITY: "input_boolean.commute"}
     )
@@ -398,6 +406,7 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     assert sub.data[CONF_ACTIVATION] == [ACTIVATION_ENTITY]
     assert sub.data[CONF_TRIGGER_ENTITY] == "input_boolean.commute"
     assert CONF_WEEKDAYS not in sub.data
+    assert CONF_ACTIVATION_LOGIC not in sub.data
     assert sub.data[CONF_COUNT] == 3
 
     # both restrictions: schedule, then entity (suggested from before)
@@ -409,8 +418,11 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     assert result["step_id"] == "trigger"
     key = next(k for k in result["data_schema"].schema if k == CONF_TRIGGER_ENTITY)
     assert key.description == {"suggested_value": "input_boolean.commute"}
+    key = next(k for k in result["data_schema"].schema if k == CONF_ACTIVATION_LOGIC)
+    assert key.description == {"suggested_value": LOGIC_AND}
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_TRIGGER_ENTITY: "input_boolean.commute"}
+        result["flow_id"],
+        {CONF_TRIGGER_ENTITY: "input_boolean.commute", CONF_ACTIVATION_LOGIC: LOGIC_OR},
     )
     assert result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
@@ -418,6 +430,7 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     assert sub.data[CONF_ACTIVATION] == [ACTIVATION_SCHEDULE, ACTIVATION_ENTITY]
     assert sub.data[CONF_WEEKDAYS] == ["mon", "fri"]
     assert sub.data[CONF_TRIGGER_ENTITY] == "input_boolean.commute"
+    assert sub.data[CONF_ACTIVATION_LOGIC] == LOGIC_OR
 
     # all the time: no further step, schedule and entity are dropped
     result = await config_entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
@@ -431,6 +444,7 @@ async def test_commute_subentry_full(hass: HomeAssistant, config_entry, mock_tri
     assert sub.data[CONF_ACTIVATION] == [ACTIVATION_ALWAYS]
     assert CONF_WEEKDAYS not in sub.data
     assert CONF_TRIGGER_ENTITY not in sub.data
+    assert CONF_ACTIVATION_LOGIC not in sub.data
 
 
 @pytest.mark.parametrize(

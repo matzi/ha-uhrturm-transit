@@ -77,7 +77,7 @@
             "towards_query": "Nur Fahrzeuge anzeigen, die später hier halten. Suche nach Name, die Haltestelle wählst du im nächsten Schritt. Leer = alle Richtungen.",
             "lines": "Liniennamen mit Komma getrennt, z. B. 58, S1. Leer = alle Linien.",
             "direction_ref": "Optionale DirectionRef, wie vom Anbieter geliefert (z. B. inward/outward). Gilt pro Linie, daher mit Linien kombinieren.",
-            "activation": "Entweder „Immer“ oder eine bzw. beide Einschränkungen. Mit beiden werden Abfahrten nur geladen, solange die Entität innerhalb des Zeitfensters eingeschaltet ist. Solange nicht aktiv, werden keine Anfragen gesendet und die Abfahrts-Sensoren sind unbekannt. Tage und Uhrzeiten sowie die Entität legst du in den nächsten Schritten fest.",
+            "activation": "Entweder „Immer“ oder eine bzw. beide Einschränkungen. Mit beiden wählst du, ob beide erfüllt sein müssen (Standard) oder eine davon reicht. Solange nicht aktiv, werden keine Anfragen gesendet und die Abfahrts-Sensoren sind unbekannt. Tage und Uhrzeiten sowie die Entität legst du in den nächsten Schritten fest.",
             "count": "Legt pro Abfahrt einen Sensor an (Abfahrt 1 … n).",
             "min_minutes": "Abfahrten, die du nicht mehr erreichst, werden ausgeblendet.",
             "delay_threshold": "Ab dieser Verspätung schaltet der Störungs-Sensor ein.",
@@ -105,10 +105,12 @@
         "trigger": {
           "title": "Auslösende Entität",
           "data": {
-            "trigger_entity": "Entität"
+            "trigger_entity": "Entität",
+            "activation_logic": "Verknüpfung mit dem Zeitfenster"
           },
           "data_description": {
-            "trigger_entity": "Abfahrten werden nur abgefragt, solange diese Entität eingeschaltet ist, z. B. ein Eingabe-Boolean, ein Schalter, ein Binärsensor (Anwesenheit, Bewegung an der Tür …) oder ein Zeitplan-Helfer. Beim Einschalten werden die Abfahrten sofort geladen."
+            "trigger_entity": "Abfahrten werden nur abgefragt, solange diese Entität eingeschaltet ist, z. B. ein Eingabe-Boolean, ein Schalter, ein Binärsensor (Anwesenheit, Bewegung an der Tür …) oder ein Zeitplan-Helfer. Beim Einschalten werden die Abfahrten sofort geladen.",
+            "activation_logic": "Beide: Abfahrten werden nur geladen, solange die Entität innerhalb des Zeitfensters eingeschaltet ist. Eine davon: innerhalb des Zeitfensters und zusätzlich außerhalb, solange die Entität eingeschaltet ist."
           }
         }
       },
@@ -188,7 +190,7 @@
             "delay_threshold": "Schwelle für Störung"
           },
           "data_description": {
-            "activation": "Entweder „Immer“ oder eine bzw. beide Einschränkungen. Mit beiden werden Verbindungen nur geladen, solange die Entität innerhalb des Zeitfensters eingeschaltet ist. Solange nicht aktiv, werden keine Anfragen gesendet und die Sensoren sind unbekannt. Tage und Uhrzeiten sowie die Entität legst du in den nächsten Schritten fest.",
+            "activation": "Entweder „Immer“ oder eine bzw. beide Einschränkungen. Mit beiden wählst du, ob beide erfüllt sein müssen (Standard) oder eine davon reicht. Solange nicht aktiv, werden keine Anfragen gesendet und die Sensoren sind unbekannt. Tage und Uhrzeiten sowie die Entität legst du in den nächsten Schritten fest.",
             "scan_interval": "Abfrageintervall in Minuten, solange aktiv.",
             "count": "Wie viele der nächsten Verbindungen abgefragt werden. Sie stehen als Liste im Attribut `connections` des Sensors „Losgehen um“ (für Templates und Automationen); eigene Sensoren entstehen dadurch allein nicht.",
             "sensor_count": "Wie viele dieser Verbindungen eigene Sensoren bekommen: Losgehen um, Station, Einstiegshaltestelle, Route, Abfahrt, Ankunft und Verspätung. Jede Verbindung kann eine andere Station und Route haben, deshalb bekommt jede den kompletten Satz aus 7 Sensoren.\n\nBeispiel mit 2: Die nächste Verbindung zeigen die Sensoren ohne Nummer („Losgehen um“, „Route“, …), die übernächste „Losgehen um (Verbindung 2)“, „Route (Verbindung 2)“, …\n\nHöchstens so viele wie „Anzahl Verbindungen“. Ausgefallene Verbindungen werden übersprungen.",
@@ -209,10 +211,12 @@
         "trigger": {
           "title": "Auslösende Entität",
           "data": {
-            "trigger_entity": "Entität"
+            "trigger_entity": "Entität",
+            "activation_logic": "Verknüpfung mit dem Zeitfenster"
           },
           "data_description": {
-            "trigger_entity": "Verbindungen werden nur abgefragt, solange diese Entität eingeschaltet ist, z. B. ein Eingabe-Boolean, ein Schalter, ein Binärsensor (Anwesenheit, Wecker …) oder ein Zeitplan-Helfer. Beim Einschalten werden die Verbindungen sofort geladen."
+            "trigger_entity": "Verbindungen werden nur abgefragt, solange diese Entität eingeschaltet ist, z. B. ein Eingabe-Boolean, ein Schalter, ein Binärsensor (Anwesenheit, Wecker …) oder ein Zeitplan-Helfer. Beim Einschalten werden die Verbindungen sofort geladen.",
+            "activation_logic": "Beide: Verbindungen werden nur geladen, solange die Entität innerhalb des Zeitfensters eingeschaltet ist. Eine davon: innerhalb des Zeitfensters und zusätzlich außerhalb, solange die Entität eingeschaltet ist."
           }
         }
       },
@@ -237,6 +241,12 @@
         "always": "Immer",
         "schedule": "Nur an festen Tagen und Uhrzeiten",
         "entity": "Nur solange eine Entität eingeschaltet ist"
+      }
+    },
+    "activation_logic": {
+      "options": {
+        "and": "Beide: Entität ein und innerhalb des Zeitfensters",
+        "or": "Eine davon: innerhalb des Zeitfensters oder Entität ein"
       }
     },
     "weekdays": {

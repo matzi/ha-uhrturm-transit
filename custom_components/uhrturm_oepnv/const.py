@@ -40,12 +40,16 @@ CONF_END_TIME: Final = "end_time"
 CONF_SENSOR_COUNT: Final = "sensor_count"  # connections with their own sensors
 CONF_ACTIVATION: Final = "activation"  # when connections are requested (list)
 CONF_TRIGGER_ENTITY: Final = "trigger_entity"
+CONF_ACTIVATION_LOGIC: Final = "activation_logic"  # how schedule and entity combine
 
-# "always" stands alone; schedule and entity can be combined (both must be met)
+# "always" stands alone; schedule and entity can be combined with AND or OR
 ACTIVATION_ALWAYS: Final = "always"
 ACTIVATION_SCHEDULE: Final = "schedule"  # weekdays + time window
 ACTIVATION_ENTITY: Final = "entity"  # while an entity is on
 ACTIVATIONS: Final = [ACTIVATION_ALWAYS, ACTIVATION_SCHEDULE, ACTIVATION_ENTITY]
+LOGIC_AND: Final = "and"  # entity on inside the time window
+LOGIC_OR: Final = "or"  # inside the time window, or while the entity is on
+ACTIVATION_LOGICS: Final = [LOGIC_AND, LOGIC_OR]
 TRIGGER_DOMAINS: Final = ["binary_sensor", "input_boolean", "switch", "schedule"]
 
 WEEKDAYS: Final = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
